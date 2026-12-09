@@ -1,4 +1,4 @@
-"""Leitura dos ficheiros cifrados no MinIO (versão mínima do backend/storage.py)."""
+"""Leitura dos ficheiros cifrados no MinIO (versão mínima do backend/storage.py)"""
 import os
 import random
 from functools import lru_cache

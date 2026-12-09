@@ -1,0 +1,8 @@
+.venv/
+.idea/
+__pycache__/
+modelo/
+relatorio/
+dataset/teste_real/
+dataset/externo/
+dataset/externo_teste.csv

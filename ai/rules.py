@@ -1,4 +1,4 @@
-"""Regras determinísticas — tratam os casos óbvios antes do modelo.
+"""Regras determinísticas, tratam os casos óbvios antes do modelo.
 
 Cada regra devolve (categoria, confiança, motivo) ou None.
 O motivo fica guardado no MongoDB para explicar a decisão ao utilizador.
@@ -56,7 +56,7 @@ def regra_fotografia(info):
     if exif.get("Make") or exif.get("Model"):
         camara = f"{exif.get('Make', '')} {exif.get('Model', '')}".strip()
         return "Fotografias", 0.92, f"EXIF de câmara ({camara})"
-    if re.match(r"^(img|dsc|pxl|photo|foto|wp)[_-]?\d", info["nome"], re.IGNORECASE):
+    if re.match(r"^((img|dsc|pxl|photo|foto|wp)[_-]?\d|\d{8}_\d{6})", info["nome"], re.IGNORECASE):
         return "Fotografias", 0.8, "nome típico de câmara"
     return None
 

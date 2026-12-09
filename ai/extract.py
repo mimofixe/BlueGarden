@@ -3,7 +3,7 @@ import io
 import os
 import re
 
-MAX_TEXTO = 20000  # caracteres — chega para classificar e mantém o worker rápido
+MAX_TEXTO = 20000
 
 EXT_TEXTO = {".txt", ".md", ".csv", ".json", ".xml", ".html", ".htm", ".log", ".tex"}
 EXT_IMAGEM = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic"}
@@ -38,13 +38,44 @@ def _info_imagem(dados: bytes) -> dict:
     except Exception:
         pass
     # OCR (opcional): só se o tesseract estiver instalado
+    info["texto"] = _ocr(img)
+    return info
+
+
+def _ocr(img) -> str:
+    """OCR em duas tentativas.
+
+    1.ª: modo automático do Tesseract (bom para capturas de ecrã e documentos digitalizados).
+    2.ª, só se a 1.ª ler quase nada: imagem endireitada pelo EXIF, contraste automático e
+    modo "bloco de texto" (--psm 6). Resolve fotografias de talões tiradas com o telemóvel
+    (fundo escuro à volta do papel), onde a 1.ª tentativa lia 0 caracteres (Milestone 3).
+    """
     try:
         import pytesseract
-        img.thumbnail((2000, 2000))
-        info["texto"] = pytesseract.image_to_string(img.convert("L"), lang="por+eng", timeout=20)
+        from PIL import ImageOps
+    except ImportError:
+        return ""
+    try:
+        img = ImageOps.exif_transpose(img)
     except Exception:
-        info["texto"] = ""
-    return info
+        pass
+    img = img.copy()
+    img.thumbnail((2000, 2000))
+    cinza = img.convert("L")
+    texto = ""
+    try:
+        texto = pytesseract.image_to_string(cinza, lang="por+eng", timeout=20)
+    except Exception:
+        pass
+    if len(texto.strip()) < 100:
+        try:
+            outro = pytesseract.image_to_string(ImageOps.autocontrast(cinza), lang="por+eng",
+                                                config="--psm 6", timeout=20)
+            if len(outro.strip()) > len(texto.strip()):
+                texto = outro
+        except Exception:
+            pass
+    return texto
 
 
 def extrair(nome: str, tipo_mime: str | None, dados: bytes) -> dict:

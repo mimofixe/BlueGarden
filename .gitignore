@@ -6,3 +6,13 @@ __pycache__/
 ai/modelo/
 .DS_Store
 .idea/
+# ficheiros reais de teste (privados): só o LEIA-ME e as pastas vão para o git
+ai/dataset/teste_real/*/*
+!ai/dataset/teste_real/*/.gitkeep
+
+# datasets externos (Kaggle, Hugging Face): grandes e com licença própria
+ai/dataset/externo/
+ai/dataset/externo_teste.csv
+
+# relatório da IA (gráficos, resultados): vai para a release da Milestone 3, não para o git
+ai/relatorio/

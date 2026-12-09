@@ -1,0 +1,13 @@
+# Dependências para correr os scripts da IA FORA do Docker (ex.: no Windows, Python 3.13/3.14).
+# O requirements.txt fixa versões antigas (ex.: scikit-learn 1.5) para a imagem Docker (Python 3.12);
+# essas versões não têm pacotes para Python 3.14, por isso aqui só há versões mínimas.
+#   python -m pip install -r requirements-local.txt
+scikit-learn>=1.7.2
+joblib>=1.4
+pypdf>=5
+python-docx>=1.1
+Pillow>=11.3
+pymongo>=4.10
+minio>=7.2
+cryptography>=43
+matplotlib>=3.9   # só para os gráficos do avaliar_modelo.py

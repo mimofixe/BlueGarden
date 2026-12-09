@@ -1,4 +1,16 @@
-"""Treino do classificador."""
+"""Treino do classificador.
+
+Fontes de exemplos:
+  - dataset/sementes.csv      exemplos escritos à mão (Milestone 2)
+  - dataset/gerado.csv        dataset v2 gerado por dataset/gerar_dataset.py (Milestone 3)
+  - dataset/externo_treino.csv  documentos REAIS de datasets públicos (dataset/importar_externos.py)
+  - dataset/<Categoria>/      ficheiros reais opcionais, um por exemplo
+  - correções dos utilizadores no MongoDB (--correcoes), com peso maior
+
+NÃO entram no treino: dataset/teste_independente.csv, dataset/externo_teste.csv e
+dataset/teste_real/ (só avaliação).
+Os hiperparâmetros estão em classifier.PARAMS e foram escolhidos com avaliar_modelo.py.
+"""
 
 import argparse
 import csv
@@ -14,16 +26,32 @@ from extract import extrair
 
 PASTA_DATASET = os.path.join(os.path.dirname(__file__), "dataset")
 CATEGORIAS = ["Académico", "Fotografias", "Capturas de ecrã", "Código", "Faturas e finanças", "Documentos pessoais"]
+PESO_CORRECAO = 3.0  # uma correção de um utilizador real vale mais que um exemplo sintético
 
 
-def carregar_sementes():
+def _ler_csv(nome_ficheiro):
     X, y = [], []
-    with open(os.path.join(PASTA_DATASET, "sementes.csv"), encoding="utf-8") as f:
+    caminho = os.path.join(PASTA_DATASET, nome_ficheiro)
+    if not os.path.exists(caminho):
+        return X, y
+    with open(caminho, encoding="utf-8") as f:
         for linha in csv.DictReader(f, delimiter=";"):
             ext = os.path.splitext(linha["nome"])[1].lower()
             X.append(preparar_texto(linha["nome"], ext, linha["texto"] or ""))
             y.append(linha["categoria"])
     return X, y
+
+
+def carregar_sementes():
+    return _ler_csv("sementes.csv")
+
+
+def carregar_gerado():
+    return _ler_csv("gerado.csv")
+
+
+def carregar_externo():
+    return _ler_csv("externo_treino.csv")
 
 
 def carregar_pastas():
@@ -69,14 +97,16 @@ def carregar_correcoes():
     return X, y
 
 
-def treinar(com_correcoes=False, avaliar=False, algoritmo="logreg", destino=CAMINHO_MODELO):
-    X, y = carregar_sementes()
-    fontes = {"sementes": len(X)}
-    Xp, yp = carregar_pastas()
-    X += Xp; y += yp; fontes["pastas"] = len(Xp)
+def treinar(com_correcoes=False, avaliar=False, algoritmo=None, destino=CAMINHO_MODELO):
+    X, y, pesos = [], [], []
+    fontes = {}
+    for nome, carregar in (("sementes", carregar_sementes), ("gerado", carregar_gerado),
+                           ("externo", carregar_externo), ("pastas", carregar_pastas)):
+        Xi, yi = carregar()
+        X += Xi; y += yi; pesos += [1.0] * len(Xi); fontes[nome] = len(Xi)
     if com_correcoes:
         Xc, yc = carregar_correcoes()
-        X += Xc; y += yc; fontes["correcoes"] = len(Xc)
+        X += Xc; y += yc; pesos += [PESO_CORRECAO] * len(Xc); fontes["correcoes"] = len(Xc)
 
     print(f"Exemplos: {len(X)} {fontes}")
     print("Por categoria:", dict(Counter(y)))
@@ -84,6 +114,7 @@ def treinar(com_correcoes=False, avaliar=False, algoritmo="logreg", destino=CAMI
     modelo = novo_pipeline(algoritmo)
 
     if avaliar:
+        # Avaliação rápida (aleatória). A avaliação a sério, por subtipo, está em avaliar_modelo.py
         from sklearn.model_selection import cross_val_predict, StratifiedKFold
         from sklearn.metrics import classification_report
         k = min(5, min(Counter(y).values()))
@@ -91,7 +122,7 @@ def treinar(com_correcoes=False, avaliar=False, algoritmo="logreg", destino=CAMI
             prev = cross_val_predict(modelo, X, y, cv=StratifiedKFold(k, shuffle=True, random_state=1))
             print(classification_report(y, prev, zero_division=0))
 
-    modelo.fit(X, y)
+    modelo.fit(X, y, clf__sample_weight=pesos)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     # Gravar num ficheiro temporário e mudar o nome: o worker nunca lê um modelo a meio
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(destino), suffix=".tmp")
@@ -105,7 +136,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--correcoes", action="store_true")
     p.add_argument("--avaliar", action="store_true")
-    p.add_argument("--algoritmo", choices=["logreg", "nb"], default="logreg")
+    p.add_argument("--algoritmo", choices=["logreg", "nb"], default=os.getenv("ALGORITMO_IA"),
+                   help="por omissão usa classifier.PARAMS['algoritmo']")
     a = p.parse_args()
     treinar(a.correcoes, a.avaliar, a.algoritmo)
     sys.exit(0)

@@ -9,7 +9,7 @@ from pymongo import MongoClient, ReturnDocument
 
 import armazenamento
 import rules
-from classifier import CAMINHO_MODELO, Classificador
+from classifier import CAMINHO_MODELO, NOMES_ALGORITMO, PARAMS, Classificador
 from extract import extrair
 
 logging.basicConfig(level=logging.INFO, format="[ia] %(levelname)s %(message)s")
@@ -36,7 +36,7 @@ def decidir(info: dict, modelo: Classificador) -> tuple[str, float, str]:
         return regra  # regra forte ganha sempre
 
     categoria, conf = modelo.prever(info)
-    escolha = (categoria, conf, "modelo TF-IDF + regressão logística")
+    escolha = (categoria, conf, f"modelo {NOMES_ALGORITMO[PARAMS['algoritmo']]}")
 
     if regra and regra[1] > conf:
         escolha = regra
@@ -98,7 +98,7 @@ def falhou(ficheiros, f, erro):
 
 def main():
     if not os.path.exists(CAMINHO_MODELO):
-        log.info("Ainda não há modelo — a treinar com o dataset inicial")
+        log.info("Ainda não há modelo, a treinar com o dataset inicial")
         from train import treinar
         treinar()
 

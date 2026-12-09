@@ -144,7 +144,7 @@ Cada ficheiro passa por três etapas:
 
 1. **Extração**: texto de PDF, DOCX, TXT e código; EXIF, dimensões e OCR (Tesseract) nas imagens.
 2. **Regras**: tratam os casos óbvios (extensão de código, EXIF de câmara, nome de captura de ecrã, indicadores de fatura).
-3. **Modelo**: **TF-IDF + Regressão Logística** (comparável com Naive Bayes) sobre o nome, a extensão e o conteúdo.
+3. **Modelo**: **TF-IDF (palavras + caracteres) + Complement Naive Bayes** sobre o nome, a extensão e o conteúdo. Treinado com as sementes e com um dataset gerado de 1950 exemplos em 51 subtipos de documento; escolhido por validação cruzada por subtipo (relatório completo na release da Milestone 3; para o gerar outra vez: `python avaliar_modelo.py`).
 
 Se a confiança for **inferior a 0,6**, o ficheiro vai para **Por rever**.
 
@@ -154,7 +154,7 @@ As correções dos utilizadores ficam guardadas na coleção `correcoes`. Para r
 docker compose exec ai-worker python train.py --correcoes --avaliar
 ```
 
-O worker passa a usar o modelo novo sem ser reiniciado. Para usar Naive Bayes: `--algoritmo nb`.
+O worker passa a usar o modelo novo sem ser reiniciado. Cada correção pesa 3× mais que um exemplo sintético. Para comparar com a Regressão Logística: `--algoritmo logreg`. Para repetir a seleção do modelo e os gráficos: `python avaliar_modelo.py`.
 
 ## Estrutura do código
 
