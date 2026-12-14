@@ -1,6 +1,11 @@
 // Blue Garden — páginas de ficheiros (app.html) e reciclagem (reciclagem.html), sem frameworks.
-// Usa api(), json(), toast(), esc() e $() definidos em comum.js.
+// Usa api(), json(), toast(), esc() e $() definidos em comum.js; o carregamento de
+// ficheiros/pastas está em envios.js e a pré-visualização em previsualizar.js.
 // "Nova pasta" e "Carregar ficheiros" estão no menu do clique direito; "Eliminar pasta" no de cada pasta.
+//
+// Seleção de vários ficheiros: caixa no canto do cartão, Ctrl/Cmd+clique, Shift+clique
+// (intervalo), Ctrl+A (todos) e Esc (limpar). Com ficheiros selecionados aparece a barra
+// de seleção (mover, mudar categoria, reciclagem).
 //
 // Cada pasta, categoria e pesquisa tem o seu endereço (ex.: app.html?pasta=/Fotos),
 // por isso o botão "Voltar" do browser volta à pasta anterior.
@@ -12,6 +17,25 @@ const estado = {
   pesquisa: "",
   categorias: [],
   itens: new Map(),     // id -> ficheiro (para o menu de contexto)
+  selecao: new Set(),   // ids dos ficheiros selecionados
+  ultimoMarcado: null,  // para o Shift+clique
+  ordem: (() => { try { return localStorage.getItem("bg_ordem") || "recentes"; } catch { return "recentes"; } })(),
+};
+
+// ---------- ordenação ----------
+
+const ORDENS = {
+  recentes: (a, b) => b.criado_em.localeCompare(a.criado_em),
+  antigos: (a, b) => a.criado_em.localeCompare(b.criado_em),
+  "nome-az": (a, b) => a.nome.localeCompare(b.nome, "pt", { numeric: true, sensitivity: "base" }),
+  "nome-za": (a, b) => b.nome.localeCompare(a.nome, "pt", { numeric: true, sensitivity: "base" }),
+  maiores: (a, b) => b.tamanho - a.tamanho,
+  menores: (a, b) => a.tamanho - b.tamanho,
+};
+const ordenar = (lista) => [...lista].sort(ORDENS[estado.ordem] || ORDENS.recentes);
+const ordenarPastas = (nomes) => {
+  const az = [...nomes].sort((a, b) => a.localeCompare(b, "pt", { numeric: true, sensitivity: "base" }));
+  return estado.ordem === "nome-za" ? az.reverse() : az;
 };
 
 // ---------- endereços (URL) ----------
@@ -43,10 +67,11 @@ function navegar(destino, { substituir = false } = {}) {
   if (url === location.pathname.split("/").pop() + location.search) return carregar();
   history[substituir ? "replaceState" : "pushState"](null, "", url);
   lerEndereco();
+  limparSelecao();
   carregar();
 }
 
-addEventListener("popstate", () => { lerEndereco(); carregar(); });
+addEventListener("popstate", () => { lerEndereco(); limparSelecao(); carregar(); });
 
 // ---------- utilitários ----------
 
@@ -94,6 +119,8 @@ const ICONES = {
   restaurar: '<path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/>',
   atualizar: '<path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/>',
   localizar: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+  ver: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  carregarPasta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16v-5M9.5 13.5 12 11l2.5 2.5"/>',
 };
 const svg = (nome) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome]}</svg>`;
 
@@ -124,6 +151,8 @@ async function carregarResumo() {
   try {
     const r = await json("/resumo");
     desenharCategorias(r.categorias || {});
+    estado.porRever = (r.categorias || {})["Por rever"] || 0;
+    atualizarBotaoReanalisar();
   } catch { /* sem ligação: as categorias ficam sem contagem */ }
 }
 
@@ -140,6 +169,10 @@ function desenharCabecalho() {
   const m = $("migalhas"), t = $("titulo"), s = $("subtitulo");
   s.hidden = true;
   $("botao-esvaziar").hidden = estado.vista !== "reciclagem";
+  atualizarBotaoReanalisar();
+  $("botao-carregar-pasta").hidden = $("botao-carregar").hidden = !podeCriar();
+  $("barra-ferramentas").hidden = estado.vista === "reciclagem";
+  $("ordem").value = estado.ordem;
 
   if (estado.vista === "reciclagem") {
     m.innerHTML = ""; t.textContent = "Reciclagem";
@@ -164,6 +197,14 @@ function desenharCabecalho() {
 }
 
 function etiquetaCategoria(f) {
+  if (f.estado === "SEM_IA") {
+    // Carregado com a IA desligada: fica "Sem categoria" e o utilizador escolhe à mão
+    const opcoes = estado.categorias.map((c) => `<option>${esc(c)}</option>`).join("");
+    return `<span class="bg-etiqueta cat-6">
+              <select data-corrigir="${f.id}" aria-label="Escolher categoria de ${esc(f.nome)} (sem categoria)">
+                <option value="" selected disabled>Sem categoria</option>${opcoes}</select>
+            </span>`;
+  }
   if (f.estado !== "CATEGORIZADO") {
     return `<span class="bg-etiqueta cat-6">${f.estado === "EM_ANALISE" ? "IA a analisar…" : "Na fila da IA"}</span>`;
   }
@@ -176,11 +217,16 @@ function etiquetaCategoria(f) {
 }
 
 function cartaoFicheiro(f, mostrarLocal) {
-  const pendente = f.estado !== "CATEGORIZADO";
-  const cls = pendente ? "cat-6" : classeCategoria(f.categoria);
-  return `<div class="bg-cartao ${cls}${pendente ? " pendente" : ""}" tabindex="0" draggable="true" data-ficheiro="${f.id}"
+  const pendente = f.estado === "PENDENTE" || f.estado === "EM_ANALISE";
+  const cls = f.estado === "CATEGORIZADO" ? classeCategoria(f.categoria) : "cat-6";
+  const marcado = estado.selecao.has(f.id);
+  const mini = temMiniatura(f);
+  const comImagem = mini && miniaturas.has(f.id) && miniaturas.get(f.id) !== "erro";
+  return `<div class="bg-cartao ${cls}${pendente ? " pendente" : ""}${marcado ? " marcado" : ""}" tabindex="0" draggable="true" data-ficheiro="${f.id}"
                title="${esc(f.nome)} · ${tamanho(f.tamanho)}" aria-label="${esc(f.nome)}, ${tamanho(f.tamanho)}">
-    <div class="bg-miniatura" aria-hidden="true">${svg(iconeFicheiro(f))}<span class="ext">${esc(extensao(f.nome))}</span></div>
+    <label class="bg-marcar" title="Selecionar"><input type="checkbox" data-marcar="${f.id}"${marcado ? " checked" : ""}
+      aria-label="Selecionar ${esc(f.nome)}"></label>
+    <div class="bg-miniatura${comImagem ? " com-imagem" : ""}" aria-hidden="true"${mini ? ` data-mini="${f.id}"` : ""}>${miniaturaHtml(f)}</div>
     <div class="nome">${esc(f.nome)}</div>
     ${mostrarLocal ? `<div class="local">${esc(nomePasta(f.pasta))}</div>` : ""}
     <div class="rodape">${etiquetaCategoria(f)}</div>
@@ -200,11 +246,11 @@ function desenharGrelha(subpastas, ficheiros, mostrarLocal) {
   let html = "";
   if (subpastas.length) {
     html += `<section class="bg-seccao" aria-labelledby="t-pastas"><h2 class="bg-rotulo" id="t-pastas">Pastas</h2>
-      <div class="bg-grelha">${subpastas.map((s) => botaoPasta(s, juntar(estado.pasta, s))).join("")}</div></section>`;
+      <div class="bg-grelha">${ordenarPastas(subpastas).map((s) => botaoPasta(s, juntar(estado.pasta, s))).join("")}</div></section>`;
   }
   if (ficheiros.length) {
     html += `<section class="bg-seccao" aria-labelledby="t-ficheiros"><h2 class="bg-rotulo" id="t-ficheiros">Ficheiros</h2>
-      <div class="bg-grelha">${ficheiros.map((f) => cartaoFicheiro(f, mostrarLocal)).join("")}</div></section>`;
+      <div class="bg-grelha${estado.selecao.size ? " a-selecionar" : ""}">${ordenar(ficheiros).map((f) => cartaoFicheiro(f, mostrarLocal)).join("")}</div></section>`;
   }
   return html;
 }
@@ -254,9 +300,17 @@ async function carregar() {
       }
     }
     estado.itens = new Map(lista.map((f) => [f.id, f]));
-    pendentes = lista.some((f) => f.estado !== "CATEGORIZADO");
+    // Tirar da seleção os ficheiros que já não estão nesta vista
+    for (const id of [...estado.selecao]) if (!estado.itens.has(id)) estado.selecao.delete(id);
+    pendentes = lista.some((f) => f.estado === "PENDENTE" || f.estado === "EM_ANALISE");
     // Não redesenhar enquanto o utilizador está a escolher uma categoria
-    if (!document.activeElement?.matches?.("select[data-corrigir]")) $("conteudo").innerHTML = html;
+    if (!document.activeElement?.matches?.("select[data-corrigir]")) {
+      const foco = document.activeElement?.closest?.("[data-ficheiro]")?.dataset.ficheiro;
+      $("conteudo").innerHTML = html;
+      if (foco) document.querySelector(`[data-ficheiro="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+      observarMiniaturas();
+    }
+    atualizarBarraSelecao();
     // Enquanto a IA não acabar, atualizar sozinho a cada 3 s
     clearTimeout(temporizador);
     if (pendentes && estado.vista !== "reciclagem") temporizador = setTimeout(() => { carregar(); carregarResumo(); }, 3000);
@@ -268,26 +322,27 @@ async function carregar() {
   }
 }
 
-function atualizarTudo() { carregar(); carregarResumo(); }
+function atualizarTudo() { carregar(); carregarResumo(); carregarArmazenamento(); }
+
+// ---------- armazenamento ----------
+
+async function carregarArmazenamento() {
+  try {
+    const a = await json("/armazenamento");
+    const pct = a.limite ? Math.min(100, (a.usado / a.limite) * 100) : 0;
+    const barra = $("armazenamento-barra");
+    barra.style.width = `${Math.max(pct, a.usado ? 1 : 0)}%`;
+    barra.className = pct >= 90 ? "cheio" : pct >= 75 ? "quase" : "";
+    barra.parentElement.setAttribute("aria-valuenow", String(Math.round(pct)));
+    $("armazenamento-texto").textContent = `${tamanho(a.usado)} de ${tamanho(a.limite)} usados`;
+    $("armazenamento-reciclagem").textContent = a.reciclagem ? `${tamanho(a.reciclagem)} estão na reciclagem` : "";
+    $("bloco-armazenamento").hidden = false;
+  } catch { /* sem ligação: fica escondido */ }
+}
 
 // ---------- ações ----------
 
-async function enviar(ficheiros, pastaDestino) {
-  if (!ficheiros.length) return;
-  const destino = pastaDestino ?? (estado.vista === "ficheiros" && !estado.categoria && !estado.pesquisa ? estado.pasta : "/");
-  for (const f of ficheiros) {
-    const fd = new FormData();
-    fd.append("ficheiro", f);
-    fd.append("pasta", destino);
-    try {
-      await api("/ficheiros", { method: "POST", body: fd });
-      toast(`“${f.name}” carregado`);
-    } catch (e) {
-      toast(`Falhou “${f.name}”: ${e.message}`);
-    }
-  }
-  atualizarTudo();
-}
+// enviar() e enviarDeArrasto() estão em envios.js
 
 async function descarregar(id) {
   const f = estado.itens.get(id);
@@ -300,20 +355,137 @@ async function descarregar(id) {
   } catch (e) { toast(e.message); }
 }
 
-async function mover(id, destino) {
-  const f = estado.itens.get(id);
-  if (!f || f.pasta === destino) return;
-  // As pastas existem enquanto têm ficheiros: registar a pasta de origem para não desaparecer se ficar vazia
-  if (f.pasta !== "/") await json("/pastas", "POST", { caminho: f.pasta }).catch(() => {});
-  await json(`/ficheiros/${id}`, "PATCH", { pasta: destino });
-  toast(`“${f.nome}” movido para ${destino === "/" ? "Os meus ficheiros" : nomePasta(destino)}`);
-  atualizarTudo();
-}
-
 async function eliminar(id) {
   await api(`/ficheiros/${id}`, { method: "DELETE" });
   toast("Movido para a reciclagem");
   atualizarTudo();
+}
+
+// ---------- ações em vários ficheiros ----------
+
+// Corre fn(item) para cada item, no máximo n de cada vez. Devolve quantos falharam.
+async function emParalelo(itens, fn, n = 4) {
+  let falhas = 0, i = 0;
+  const trabalhador = async () => {
+    while (i < itens.length) {
+      const item = itens[i++];
+      try { await fn(item); } catch { falhas++; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, itens.length) }, trabalhador));
+  return falhas;
+}
+
+const nFicheiros = (n) => (n === 1 ? "1 ficheiro" : `${n} ficheiros`);
+// "1 ficheiro movido" / "3 ficheiros movidos"
+const nFeitos = (n, palavra) => `${nFicheiros(n)} ${palavra}${n === 1 ? "" : "s"}`;
+const nomeDestino = (p) => (p === "/" ? "Os meus ficheiros" : nomePasta(p));
+
+async function moverVarios(ids, destino) {
+  const lista = ids.map((id) => estado.itens.get(id)).filter((f) => f && f.pasta !== destino);
+  if (!lista.length) { toast(`Já está${ids.length > 1 ? "o" : ""} em ${nomeDestino(destino)}`); return; }
+  // As pastas existem enquanto têm ficheiros: registar as de origem para não desaparecerem se ficarem vazias
+  const origens = [...new Set(lista.map((f) => f.pasta).filter((p) => p !== "/"))];
+  await Promise.all(origens.map((p) => json("/pastas", "POST", { caminho: p }).catch(() => {})));
+  const falhas = await emParalelo(lista, (f) => json(`/ficheiros/${f.id}`, "PATCH", { pasta: destino }));
+  const ok = lista.length - falhas;
+  toast(lista.length === 1 && !falhas ? `“${lista[0].nome}” movido para ${nomeDestino(destino)}`
+    : `${nFeitos(ok, "movido")} para ${nomeDestino(destino)}${falhas ? ` · ${falhas} falharam` : ""}`);
+  limparSelecao();
+  atualizarTudo();
+}
+
+async function eliminarVarios(ids) {
+  const falhas = await emParalelo(ids, (id) => api(`/ficheiros/${id}`, { method: "DELETE" }));
+  toast(`${nFeitos(ids.length - falhas, "movido")} para a reciclagem${falhas ? ` · ${falhas} falharam` : ""}`);
+  limparSelecao();
+  atualizarTudo();
+}
+
+async function categorizarVarios(ids, categoria) {
+  const lista = ids.filter((id) => estado.itens.get(id)?.categoria !== categoria);
+  const falhas = await emParalelo(lista, (id) => json(`/ficheiros/${id}/categoria`, "PUT", { categoria }));
+  toast(lista.length
+    ? `${nFicheiros(lista.length - falhas)} ${lista.length - falhas === 1 ? "passou" : "passaram"} para “${categoria}”${falhas ? ` · ${falhas} falharam` : ""}. A IA aprende com isto.`
+    : `Já estavam todos em “${categoria}”`);
+  limparSelecao();
+  atualizarTudo();
+}
+
+// Escolher a pasta de destino de "Mover para…"
+async function escolherPasta(ids) {
+  const d = $("dialogo-mover");
+  $("dialogo-mover-titulo").textContent = `Mover ${nFicheiros(ids.length)} para…`;
+  const lista = $("lista-pastas");
+  lista.innerHTML = `<li class="suave">A carregar pastas…</li>`;
+  d.returnValue = "";
+  d.showModal();
+  let pastas = [];
+  try { pastas = (await json("/pastas")).pastas; } catch (e) { toast(e.message); }
+  const atuais = new Set(ids.map((id) => estado.itens.get(id)?.pasta));
+  const opcao = (caminho) => {
+    const nivel = caminho === "/" ? 0 : caminho.split("/").length - 1;
+    const so = atuais.size === 1 && atuais.has(caminho);
+    return `<li style="--nivel:${nivel}"><label${so ? ` class="atual" title="Já estão aqui"` : ""}>
+      <input type="radio" name="destino" value="${esc(caminho)}"${so ? " disabled" : ""}>
+      <span class="bg-pasta-icone" aria-hidden="true"></span><span>${esc(caminho === "/" ? "Os meus ficheiros" : caminho.split("/").pop())}</span>
+    </label></li>`;
+  };
+  lista.innerHTML = ["/", ...pastas].map(opcao).join("");
+  $("mover-confirmar").disabled = true;
+  return new Promise((ok) => {
+    d.addEventListener("close", () => {
+      const escolhida = lista.querySelector("input:checked");
+      ok(d.returnValue === "mover" && escolhida ? escolhida.value : null);
+    }, { once: true });
+  });
+}
+
+// ---------- seleção ----------
+
+function limparSelecao() {
+  estado.selecao.clear();
+  estado.ultimoMarcado = null;
+  atualizarMarcacoes();
+}
+
+function marcar(id, sim) {
+  if (sim) estado.selecao.add(id); else estado.selecao.delete(id);
+  estado.ultimoMarcado = id;
+}
+
+// Seleciona do último marcado até este (Shift+clique)
+function marcarIntervalo(id) {
+  const ids = idsVisiveis();
+  const a = ids.indexOf(estado.ultimoMarcado), b = ids.indexOf(id);
+  if (a < 0 || b < 0) { marcar(id, true); return; }
+  for (const x of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) estado.selecao.add(x);
+  estado.ultimoMarcado = id;
+}
+
+// Atualiza cartões e barra sem redesenhar a grelha
+function atualizarMarcacoes() {
+  document.querySelectorAll("#conteudo [data-ficheiro]").forEach((c) => {
+    const sim = estado.selecao.has(c.dataset.ficheiro);
+    c.classList.toggle("marcado", sim);
+    const caixa = c.querySelector("[data-marcar]");
+    if (caixa) caixa.checked = sim;
+  });
+  document.querySelectorAll("#conteudo .bg-grelha").forEach((g) => g.classList.toggle("a-selecionar", estado.selecao.size > 0));
+  atualizarBarraSelecao();
+}
+
+function atualizarBarraSelecao() {
+  const n = estado.selecao.size;
+  const barra = $("barra-selecao");
+  if (!barra) return;
+  barra.hidden = !n || estado.vista === "reciclagem";
+  $("barra-ferramentas").classList.toggle("escondida", !barra.hidden);
+  if (!n) return;
+  $("selecao-contagem").textContent = n === 1 ? "1 selecionado" : `${n} selecionados`;
+  const sel = $("selecao-categoria");
+  sel.innerHTML = `<option value="" selected disabled>Mudar categoria…</option>` +
+    estado.categorias.map((c) => `<option>${esc(c)}</option>`).join("");
 }
 
 async function eliminarPasta(caminho) {
@@ -336,6 +508,28 @@ async function eliminarDeVez(id) {
   if (!ok) return;
   await api(`/ficheiros/${id}/definitivo`, { method: "DELETE" });
   toast("Eliminado definitivamente");
+  atualizarTudo();
+}
+
+// Só aparece com a IA ligada (definições) e fora da reciclagem
+function atualizarBotaoReanalisar() {
+  const b = $("botao-reanalisar");
+  b.hidden = !perfil.iaAtiva || estado.vista === "reciclagem";
+  const n = estado.porRever || 0;
+  b.textContent = n ? `Reanalisar "Por rever" (${n})` : `Reanalisar "Por rever"`;
+  b.disabled = !n || b.dataset.ocupado === "1";
+}
+
+async function reanalisarPorRever() {
+  const b = $("botao-reanalisar");
+  b.dataset.ocupado = "1";
+  atualizarBotaoReanalisar();
+  try {
+    const r = await json("/ficheiros/reanalisar", "POST");
+    const n = r.reanalisados;
+    toast(n ? `${n === 1 ? "1 ficheiro voltou" : `${n} ficheiros voltaram`} para a fila da IA` : "Não há ficheiros em Por rever");
+  } catch (err) { toast(err.message); }
+  delete b.dataset.ocupado;
   atualizarTudo();
 }
 
@@ -458,6 +652,7 @@ function itensDaArea() {
     itens.push(
       { rotulo: "Nova pasta", icone: "novaPasta", acao: novaPasta },
       { rotulo: "Carregar ficheiros", icone: "carregar", acao: () => $("input-ficheiro").click() },
+      { rotulo: "Carregar pasta", icone: "carregarPasta", acao: () => $("input-pasta").click() },
       "-",
     );
   }
@@ -469,9 +664,20 @@ function itensDaArea() {
 }
 
 function itensDoFicheiro(id) {
+  // Clique direito num ficheiro que faz parte de uma seleção: ações para todos
+  if (estado.selecao.size > 1 && estado.selecao.has(id)) {
+    const ids = [...estado.selecao];
+    return [
+      { rotulo: `Mover ${nFicheiros(ids.length)} para…`, icone: "abrir", acao: async () => { const p = await escolherPasta(ids); if (p) await moverVarios(ids, p); } },
+      "-",
+      { rotulo: `Mover ${nFicheiros(ids.length)} para a reciclagem`, icone: "eliminar", perigo: true, acao: () => eliminarVarios(ids) },
+    ];
+  }
   const procura = estado.categoria || estado.pesquisa;
   const itens = [
+    { rotulo: "Pré-visualizar", icone: "ver", acao: () => abrirPreview(id) },
     { rotulo: "Descarregar", icone: "descarregar", acao: () => descarregar(id) },
+    { rotulo: "Mover para…", icone: "abrir", acao: async () => { const p = await escolherPasta([id]); if (p) await moverVarios([id], p); } },
   ];
   if (procura) itens.push({ rotulo: "Mostrar na pasta", icone: "localizar", acao: () => irParaPastaDe(id) });
   itens.push("-", { rotulo: "Mover para a reciclagem", icone: "eliminar", perigo: true, acao: () => eliminar(id) });
@@ -523,7 +729,41 @@ $("zona-drop").addEventListener("contextmenu", (e) => {
 // ---------- outros eventos ----------
 
 $("input-ficheiro").onchange = (e) => { enviar([...e.target.files]); e.target.value = ""; };
+$("input-pasta").onchange = (e) => { enviar(lerInputPasta(e.target.files)); e.target.value = ""; };
+$("botao-carregar").onclick = () => $("input-ficheiro").click();
+$("botao-carregar-pasta").onclick = () => $("input-pasta").click();
 $("botao-esvaziar").onclick = esvaziarReciclagem;
+$("botao-reanalisar").onclick = reanalisarPorRever;
+perfilPronto.then(atualizarBotaoReanalisar); // a preferência da IA chega com o perfil
+
+$("ordem").onchange = (e) => {
+  estado.ordem = e.target.value;
+  try { localStorage.setItem("bg_ordem", estado.ordem); } catch {}
+  carregar();
+};
+
+// Barra de seleção
+$("selecao-limpar").onclick = limparSelecao;
+$("selecao-mover").onclick = async () => {
+  const ids = [...estado.selecao];
+  const destino = await escolherPasta(ids);
+  if (destino) await moverVarios(ids, destino).catch((err) => toast(err.message));
+};
+$("selecao-eliminar").onclick = () => eliminarVarios([...estado.selecao]).catch((err) => toast(err.message));
+$("selecao-categoria").onchange = (e) => {
+  const c = e.target.value;
+  if (c) categorizarVarios([...estado.selecao], c).catch((err) => toast(err.message));
+};
+
+// Diálogo "Mover para…"
+$("lista-pastas").addEventListener("change", () => { $("mover-confirmar").disabled = !$("lista-pastas").querySelector("input:checked"); });
+$("lista-pastas").addEventListener("dblclick", (e) => {
+  if (e.target.closest("label:not(.atual)")) { $("dialogo-mover").close("mover"); }
+});
+$("mover-cancelar").onclick = () => $("dialogo-mover").close("");
+
+iniciarPainelEnvios();
+iniciarPreview();
 
 // Pesquisa: a primeira letra cria uma entrada no histórico, as seguintes só a atualizam
 let atrasoPesquisa;
@@ -536,6 +776,27 @@ $("pesquisa").oninput = (e) => {
     else if (estado.pesquisa) history.back();   // apagou a pesquisa: voltar ao que estava antes
   }, estado.vista === "ficheiros" ? 300 : 600);
 };
+
+// Seleção com o rato: caixa do cartão, Ctrl/Cmd+clique, Shift+clique
+document.addEventListener("click", (e) => {
+  const caixa = e.target.closest("[data-marcar]");
+  const cartao = e.target.closest("#conteudo [data-ficheiro]");
+  if (!cartao || e.target.closest("select")) return;
+  const id = cartao.dataset.ficheiro;
+  if (caixa) {
+    if (e.shiftKey && estado.ultimoMarcado) { e.preventDefault(); marcarIntervalo(id); }
+    else marcar(id, caixa.checked);
+  } else if (e.target.closest(".bg-marcar")) {
+    return;   // clique na margem da caixa: o browser trata
+  } else if (e.shiftKey && estado.ultimoMarcado) {
+    marcarIntervalo(id);
+  } else if (e.ctrlKey || e.metaKey || estado.selecao.size) {
+    marcar(id, !estado.selecao.has(id));
+  } else {
+    return;
+  }
+  atualizarMarcacoes();
+});
 
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-categoria],[data-pasta],[data-abrir],[data-restaurar]");
@@ -553,15 +814,31 @@ document.addEventListener("click", async (e) => {
   } catch (err) { toast(err.message); }
 });
 
-// Duplo clique / Enter num ficheiro: descarregar
+// Duplo clique / Enter num ficheiro: pré-visualizar
 document.addEventListener("dblclick", (e) => {
-  const c = e.target.closest("[data-ficheiro]");
-  if (c && !e.target.closest("select")) descarregar(c.dataset.ficheiro);
+  const c = e.target.closest("#conteudo [data-ficheiro]");
+  if (c && !e.target.closest("select, .bg-marcar")) abrirPreview(c.dataset.ficheiro);
 });
 document.addEventListener("keydown", (e) => {
   const c = e.target.closest?.("[data-ficheiro]");
-  if (c && e.key === "Enter" && e.target === c) descarregar(c.dataset.ficheiro);
-  if (c && e.key === "Delete" && e.target === c) eliminar(c.dataset.ficheiro).catch((err) => toast(err.message));
+  if (c && e.target === c) {
+    if (e.key === "Enter") abrirPreview(c.dataset.ficheiro);
+    else if (e.key === " ") { e.preventDefault(); marcar(c.dataset.ficheiro, !estado.selecao.has(c.dataset.ficheiro)); atualizarMarcacoes(); }
+    else if (e.key === "Delete") {
+      const ids = estado.selecao.has(c.dataset.ficheiro) ? [...estado.selecao] : [c.dataset.ficheiro];
+      eliminarVarios(ids).catch((err) => toast(err.message));
+    }
+  }
+  const aEscrever = e.target.closest?.("input, textarea, select, [contenteditable]");
+  const dialogoAberto = document.querySelector("dialog[open]");
+  if (estado.vista !== "ficheiros" || aEscrever || dialogoAberto) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    idsVisiveis().forEach((id) => estado.selecao.add(id));
+    atualizarMarcacoes();
+  } else if (e.key === "Escape" && estado.selecao.size && menu.hidden) {
+    limparSelecao();
+  }
 });
 
 document.addEventListener("change", async (e) => {
@@ -587,7 +864,7 @@ zona.addEventListener("drop", (e) => {
   contadorArrasto = 0;
   zona.classList.remove("arrastar");
   if (alvoPasta(e.target) !== null) return;   // largado numa pasta: tratado abaixo
-  if (estado.vista !== "reciclagem" && e.dataTransfer.files.length) enviar([...e.dataTransfer.files]);
+  if (estado.vista !== "reciclagem" && e.dataTransfer.files.length) enviarDeArrasto(e.dataTransfer);
 });
 
 // ---------- arrastar ficheiros para pastas ----------
@@ -606,11 +883,15 @@ document.addEventListener("dragstart", (e) => {
   const c = e.target.closest?.("[data-ficheiro]");
   if (!c) return;
   const f = estado.itens.get(c.dataset.ficheiro);
-  arrasto = { id: c.dataset.ficheiro, pasta: f ? f.pasta : null };
+  // Arrastar um ficheiro selecionado leva a seleção toda
+  const ids = estado.selecao.has(c.dataset.ficheiro) ? [...estado.selecao] : [c.dataset.ficheiro];
+  const pastas = new Set(ids.map((id) => estado.itens.get(id)?.pasta));
+  arrasto = { ids, pasta: pastas.size === 1 ? [...pastas][0] : null };
   e.dataTransfer.effectAllowed = "move";
-  e.dataTransfer.setData("text/plain", f ? f.nome : "");
+  e.dataTransfer.setData("text/plain", ids.length > 1 ? nFicheiros(ids.length) : (f ? f.nome : ""));
   fecharMenu(false);
-  requestAnimationFrame(() => c.classList.add("a-arrastar"));
+  requestAnimationFrame(() => ids.forEach((id) =>
+    document.querySelector(`[data-ficheiro="${CSS.escape(id)}"]`)?.classList.add("a-arrastar")));
 });
 
 document.addEventListener("dragend", () => {
@@ -636,9 +917,9 @@ document.addEventListener("drop", (e) => {
   limparAlvos();
   if (destino === null || estado.vista === "reciclagem") return;
   e.preventDefault();
-  if (arrasto) mover(arrasto.id, destino).catch((err) => toast(err.message));
-  else if (e.dataTransfer.files.length) enviar([...e.dataTransfer.files], destino);
+  if (arrasto) moverVarios(arrasto.ids, destino).catch((err) => toast(err.message));
+  else if (e.dataTransfer.files.length) enviarDeArrasto(e.dataTransfer, destino);
 });
 
 lerEndereco();
-carregarCategorias().catch(() => {}).finally(() => { carregar(); carregarResumo(); });
+carregarCategorias().catch(() => {}).finally(() => { carregar(); carregarResumo(); carregarArmazenamento(); });

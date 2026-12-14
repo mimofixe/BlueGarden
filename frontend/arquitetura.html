@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blue Garden — Arquitetura</title>
+  <script src="tema.js?v=20261214c"></script>
+  <script src="ligacao.js?v=20261214c"></script>
+  <link rel="stylesheet" href="style.css?v=20261214c">
+  <link rel="stylesheet" href="definicoes.css?v=20261214c">
+</head>
+<body>
+  <header class="topo">
+    <a href="app.html" class="logo"><span class="logo-icone">❀</span> Blue Garden</a>
+    <div class="conta">
+      <button id="avatar-botao" class="avatar" data-avatar aria-haspopup="menu" aria-expanded="false" aria-controls="painel-conta" aria-label="Menu da conta"></button>
+      <div id="painel-conta" class="painel-conta" role="menu" hidden>
+        <div class="painel-cabecalho">
+          <span class="avatar avatar-medio" data-avatar aria-hidden="true"></span>
+          <div class="painel-identidade">
+            <strong id="painel-nome"></strong>
+            <span id="painel-email"></span>
+          </div>
+        </div>
+        <a href="definicoes.html" class="painel-item" role="menuitem" aria-current="page">Definições</a>
+        <button id="sair" class="painel-item" role="menuitem">Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="definicoes larga">
+    <a href="app.html" class="voltar">← Voltar aos ficheiros</a>
+    <h1>Definições</h1>
+    <nav class="separadores-definicoes" aria-label="Secções das definições">
+      <a href="definicoes.html">Geral</a>
+      <a href="arquitetura.html" aria-current="page">Arquitetura</a>
+    </nav>
+
+    <section class="arq-ligacao" aria-label="A tua ligação">
+      <div class="arq-cartao" id="cartao-frontend">
+        <span class="arq-rotulo">Página servida por</span>
+        <strong id="ligado-frontend">…</strong>
+        <span class="ajuda">Frontend (ficheiros HTML, CSS e JS)</span>
+      </div>
+      <div class="arq-cartao" id="cartao-backend">
+        <span class="arq-rotulo">API ligada a</span>
+        <strong id="ligado-backend">…</strong>
+        <span class="ajuda">Backend (FastAPI)</span>
+      </div>
+      <div class="arq-cartao" id="cartao-resumo">
+        <span class="arq-rotulo">Estado do sistema</span>
+        <strong id="resumo-estado">A verificar…</strong>
+        <span class="ajuda" id="ultima-verificacao">Atualiza a cada 2 segundos</span>
+        <button class="botao pequeno arq-verificar" id="verificar-agora">Verificar agora</button>
+      </div>
+    </section>
+
+    <section class="cartao-definicoes" aria-labelledby="titulo-diagrama">
+      <div class="arq-titulo">
+        <h2 id="titulo-diagrama">Arquitetura</h2>
+        <div class="arq-legenda" aria-hidden="true">
+          <span><i class="ponto ok"></i>a funcionar</span>
+          <span><i class="ponto em_baixo"></i>em baixo</span>
+          <span><i class="ponto desconhecido"></i>sem informação</span>
+          <span><i class="linha-tu"></i>a tua ligação</span>
+        </div>
+      </div>
+      <div class="arq-diagrama" id="diagrama">
+        <svg class="arq-linhas" id="linhas" aria-hidden="true"></svg>
+        <div class="arq-grupo g-tu" data-grupo="tu">
+          <div class="arq-no tu ok" data-no="tu"><i class="ponto ok"></i><span class="nome">Tu</span><span class="detalhe">browser</span></div>
+        </div>
+        <div class="arq-grupo g-nginx" data-grupo="nginx"><h3>Nginx · HTTPS + balanceador</h3><div class="nos"></div></div>
+        <div class="arq-grupo g-frontends" data-grupo="frontends"><h3>Frontend</h3><div class="nos"></div></div>
+        <div class="arq-grupo g-backends" data-grupo="backends"><h3>Backend (API)</h3><div class="nos"></div></div>
+        <div class="arq-grupo g-mongo" data-grupo="mongo"><h3>MongoDB · replica set rs0</h3><div class="nos"></div></div>
+        <div class="arq-grupo g-minio" data-grupo="minio"><h3>MinIO · erasure coding</h3><div class="nos"></div></div>
+        <div class="arq-grupo g-workers" data-grupo="workers"><h3>Workers de IA</h3><div class="nos"></div></div>
+      </div>
+      <p class="ajuda">Para experimentar: com esta página aberta, desliga o servidor a que estás ligado
+        (ex.: <code>docker compose stop backend2</code>). O Nginx passa-te para outro e a mudança aparece aqui.</p>
+    </section>
+
+    <section class="cartao-definicoes" aria-labelledby="titulo-eventos">
+      <div class="arq-titulo">
+        <h2 id="titulo-eventos">Registo de eventos</h2>
+        <button class="botao pequeno" id="limpar-eventos">Limpar</button>
+      </div>
+      <ol class="arq-eventos" id="eventos" aria-live="polite"></ol>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="comum.js?v=20261214c"></script>
+  <script src="arquitetura.js?v=20261214c"></script>
+</body>
+</html>

@@ -17,7 +17,12 @@ async function api(caminho, opcoes = {}) {
   if (r.status === 401) { sair(); throw new Error("Sessão expirada"); }
   if (!r.ok) {
     let msg = `Erro ${r.status}`;
-    try { const d = await r.json(); if (typeof d.detail === "string") msg = d.detail; } catch {}
+    try {
+      const d = await r.json();
+      if (typeof d.detail === "string") msg = d.detail;
+      // 422 = o servidor não aceitou os campos (ex.: backend com código antigo)
+      else if (r.status === 422) msg = "Pedido recusado pelo servidor (422). Se acabaste de atualizar o código, reconstrói os backends";
+    } catch {}
     throw new Error(msg);
   }
   return r;
@@ -53,7 +58,8 @@ function aplicarTema(tema) {
 
 // ---------- perfil e avatar ----------
 
-const perfil = { nome: localStorage.getItem("bg_nome") || "", email: "", tema: "claro", fotoUrl: null };
+const perfil = { nome: localStorage.getItem("bg_nome") || "", email: "", tema: "claro", fotoUrl: null,
+                 iaAtiva: true, iaLimiar: 60 };
 
 function inicial(nome) {
   const letra = (nome || "").trim().charAt(0);
@@ -87,7 +93,8 @@ async function carregarPerfil() {
   desenharAvatares(); // mostra logo a inicial guardada, antes da resposta do servidor
   try {
     const p = await json("/perfil");
-    Object.assign(perfil, { nome: p.nome, email: p.email, tema: p.tema });
+    Object.assign(perfil, { nome: p.nome, email: p.email, tema: p.tema,
+                            iaAtiva: p.ia_ativa ?? true, iaLimiar: p.ia_limiar ?? 60 });
     localStorage.setItem("bg_nome", p.nome);
     aplicarTema(p.tema);
     await carregarFoto(p.tem_foto);

@@ -14,6 +14,7 @@ import auth
 import db
 import files
 import perfil
+import sistema
 import storage
 
 INSTANCIA = os.getenv("INSTANCIA", "local")
@@ -24,6 +25,7 @@ app = FastAPI(title="Blue Garden API", version="0.1.0", docs_url="/api/docs", op
 app.include_router(auth.router)
 app.include_router(files.router)
 app.include_router(perfil.router)
+app.include_router(sistema.router)
 
 
 @app.on_event("startup")

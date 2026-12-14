@@ -1,16 +1,23 @@
-"""Perfil do utilizador: dados básicos, foto de perfil e preferência de tema.
+"""Perfil do utilizador: dados básicos, foto de perfil e preferências.
 
 A foto é guardada como os restantes ficheiros: cifrada no MinIO distribuído,
-com a chave registada no documento do utilizador. O tema fica no MongoDB para
-acompanhar o utilizador em qualquer computador.
+com a chave registada no documento do utilizador. As preferências (tema e IA)
+ficam no MongoDB para acompanhar o utilizador em qualquer computador.
+
+Preferências da IA:
+- ia_ativa: com a IA desligada, os ficheiros novos ficam com estado SEM_IA e
+  não entram na fila do worker. Ao voltar a ligar, voltam todos para a fila.
+- ia_limiar: confiança mínima (em %). Abaixo dela o ficheiro vai para
+  "Por rever". O worker lê este valor de cada utilizador em cada análise.
 """
+import os
 from datetime import datetime, timezone
 from typing import Literal
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import db
 import storage
@@ -19,6 +26,17 @@ from auth import utilizador_atual
 router = APIRouter(prefix="/api/perfil", tags=["perfil"])
 
 TAMANHO_MAXIMO_FOTO = 2 * 1024 * 1024  # 2 MB (o frontend já reduz para 256x256)
+
+# Valor por omissão da confiança mínima (o mesmo que o worker usa)
+LIMIAR_OMISSAO = round(float(os.getenv("LIMIAR_CONFIANCA", "0.6")) * 100)
+
+
+def ia_ativa(u: dict) -> bool:
+    return u.get("ia_ativa", True)
+
+
+def ia_limiar(u: dict) -> int:
+    return u.get("ia_limiar", LIMIAR_OMISSAO)
 
 # Assinaturas dos formatos aceites (verificadas no conteúdo, não só no nome)
 ASSINATURAS = {
@@ -56,6 +74,8 @@ def obter_perfil(uid: ObjectId = Depends(utilizador_atual)):
         "nome": u["nome"],
         "email": u["email"],
         "tema": u.get("tema", "claro"),
+        "ia_ativa": ia_ativa(u),
+        "ia_limiar": ia_limiar(u),
         "tem_foto": bool(foto),
         # Muda sempre que a foto muda, para o browser não mostrar a antiga
         "foto_versao": int(foto["atualizada_em"].timestamp()) if foto else None,
@@ -63,13 +83,36 @@ def obter_perfil(uid: ObjectId = Depends(utilizador_atual)):
 
 
 class Preferencias(BaseModel):
-    tema: Literal["claro", "escuro"]
+    # Todos opcionais: cada controlo das definições envia só o que mudou
+    tema: Literal["claro", "escuro"] | None = None
+    ia_ativa: bool | None = None
+    ia_limiar: int | None = Field(None, ge=0, le=100)
 
 
 @router.put("/preferencias")
 def guardar_preferencias(dados: Preferencias, uid: ObjectId = Depends(utilizador_atual)):
-    db.utilizadores().update_one({"_id": uid}, {"$set": {"tema": dados.tema}})
-    return {"tema": dados.tema}
+    mudancas = dados.model_dump(exclude_none=True)
+    if not mudancas:
+        raise HTTPException(400, "Nada para guardar")
+    db.utilizadores().update_one({"_id": uid}, {"$set": mudancas})
+
+    movidos = 0
+    if dados.ia_ativa is False:
+        # Tira da fila os ficheiros que ainda não foram analisados
+        movidos = db.ficheiros().update_many(
+            {"utilizador_id": uid, "estado": "PENDENTE"},
+            {"$set": {"estado": "SEM_IA"}},
+        ).modified_count
+    elif dados.ia_ativa is True:
+        # Volta a pôr na fila os ficheiros carregados com a IA desligada
+        movidos = db.ficheiros().update_many(
+            {"utilizador_id": uid, "estado": "SEM_IA", "corrigido": {"$ne": True}},
+            {"$set": {"estado": "PENDENTE", "tentativas": 0}},
+        ).modified_count
+
+    u = _utilizador(uid)
+    return {"tema": u.get("tema", "claro"), "ia_ativa": ia_ativa(u), "ia_limiar": ia_limiar(u),
+            "ficheiros_movidos": movidos}
 
 
 @router.put("/foto")

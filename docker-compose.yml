@@ -5,11 +5,12 @@
 # Estado:    docker compose ps
 #
 # Componentes:
-#   nginx            -> HTTPS + balanceamento de carga para 3 backends (único ponto de falha assumido)
+#   nginx            -> HTTPS + balanceamento de carga para 2 frontends e 3 backends (único ponto de falha assumido)
+#   frontend1..2     -> Nginx que serve a interface web estática (HTML/CSS/JS)
 #   backend1..3      -> FastAPI stateless (JWT, sem sessões em memória)
 #   mongo1..3        -> replica set rs0 (metadados + fila da IA)
 #   minio1..4        -> MinIO distribuído com erasure coding (ficheiros cifrados)
-#   ai-worker        -> categorização automática (scikit-learn + regras)
+#   ai-worker1..2    -> categorização automática (scikit-learn + regras); partilham a fila no MongoDB
 
 x-backend: &backend
   build: ./backend
@@ -22,6 +23,28 @@ x-backend: &backend
       condition: service_completed_successfully
     minio1:
       condition: service_started
+  restart: unless-stopped
+  networks: [interna]
+
+x-frontend: &frontend
+  image: nginx:1.27-alpine
+  volumes:
+    - ./frontend:/usr/share/nginx/html:ro
+    - ./nginx/frontend.conf:/etc/nginx/conf.d/default.conf:ro
+  restart: unless-stopped
+  networks: [interna]
+
+x-ai-worker: &ai-worker
+  build: ./ai
+  env_file: .env
+  environment: &ai-worker-env
+    MONGO_URI: mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0
+    MINIO_ENDPOINTS: minio1:9000,minio2:9000,minio3:9000,minio4:9000
+  volumes:
+    - ai-modelo:/app/modelo   # o mesmo modelo para os 2 workers
+  depends_on:
+    mongo-init:
+      condition: service_completed_successfully
   restart: unless-stopped
   networks: [interna]
 
@@ -57,10 +80,17 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro
-      - ./frontend:/usr/share/nginx/html:ro
-    depends_on: [backend1, backend2, backend3]
+    depends_on: [frontend1, frontend2, backend1, backend2, backend3]
     restart: unless-stopped
     networks: [interna]
+
+  # ---------- Frontend (2 instâncias, só ficheiros estáticos) ----------
+  frontend1:
+    <<: *frontend
+    hostname: frontend1   # aparece na página "Arquitetura" (resposta de /saude-frontend)
+  frontend2:
+    <<: *frontend
+    hostname: frontend2
 
   # ---------- Backend (3 instâncias stateless) ----------
   backend1:
@@ -122,20 +152,19 @@ services:
     hostname: minio4
     volumes: [minio4-dados:/data]
 
-  # ---------- IA: worker de categorização ----------
-  ai-worker:
-    build: ./ai
-    env_file: .env
+  # ---------- IA: 2 workers de categorização ----------
+  # Os dois tiram ficheiros da mesma fila (coleção "ficheiros" no MongoDB).
+  # Cada ficheiro é reservado de forma atómica, por isso nunca é analisado duas vezes.
+  ai-worker1:
+    <<: *ai-worker
     environment:
-      MONGO_URI: mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0
-      MINIO_ENDPOINTS: minio1:9000,minio2:9000,minio3:9000,minio4:9000
-    volumes:
-      - ai-modelo:/app/modelo
-    depends_on:
-      mongo-init:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    networks: [interna]
+      <<: *ai-worker-env
+      INSTANCIA: ai-worker1
+  ai-worker2:
+    <<: *ai-worker
+    environment:
+      <<: *ai-worker-env
+      INSTANCIA: ai-worker2
 
 networks:
   interna:

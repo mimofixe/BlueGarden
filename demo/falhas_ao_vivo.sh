@@ -4,7 +4,7 @@
 # no browser (https://localhost) enquanto o componente está em baixo.
 #
 # Uso:  ./demo/falhas_ao_vivo.sh              (todos os cenários, um a seguir ao outro)
-#       ./demo/falhas_ao_vivo.sh minio2       (só um: backend | mongo | minio | minio2 | ia)
+#       ./demo/falhas_ao_vivo.sh minio2       (só um: frontend | backend | mongo | minio | minio2 | ia)
 #       ./demo/falhas_ao_vivo.sh estado       (mostra que contentores estão a correr)
 #       ./demo/falhas_ao_vivo.sh restaurar    (volta a ligar tudo, se algo ficou em baixo)
 #
@@ -36,6 +36,16 @@ primario_mongo() {
 }
 
 # ---------------------------------------------------------------------------
+
+cenario_frontend() {
+  azul "Cenário 0: falha de uma instância do frontend"
+  parar frontend1
+  aviso "No browser: recarregar a página (Ctrl+F5) continua a funcionar."
+  aviso "O Nginx tira o frontend1 da rotação e serve tudo a partir do frontend2."
+  aviso "No separador Rede (F12), o cabeçalho X-Backend mostra sempre o mesmo endereço."
+  pausa "voltar a ligar o frontend1"
+  ligar frontend1
+}
 
 cenario_backend() {
   azul "Cenário 1: falha de uma instância do backend"
@@ -84,16 +94,21 @@ cenario_minio2() {
 }
 
 cenario_ia() {
-  azul "Cenário 5: worker de IA em baixo"
-  parar ai-worker
-  aviso "No browser: carregar continua a funcionar, mas o ficheiro fica em \"Na fila da IA\"."
-  aviso "Carrega agora um ficheiro (ex.: uma fatura) para mostrar que fica pendente."
-  pausa "voltar a ligar o worker de IA"
-  ligar ai-worker
-  aviso "O worker processa a fila: em poucos segundos o ficheiro ganha categoria."
+  azul "Cenário 5: workers de IA em baixo"
+  parar ai-worker1
+  aviso "Só com o ai-worker2: carrega um ficheiro (ex.: uma fatura)."
+  aviso "Em poucos segundos ganha categoria na mesma: o ai-worker2 tira-o da fila."
+  pausa "parar também o ai-worker2"
+  parar ai-worker2
+  aviso "Sem nenhum worker: carregar continua a funcionar, mas o ficheiro fica em \"Na fila da IA\"."
+  aviso "Carrega agora outro ficheiro para mostrar que fica pendente."
+  pausa "voltar a ligar os workers de IA"
+  ligar ai-worker1 ai-worker2
+  aviso "Os workers processam a fila: em poucos segundos o ficheiro ganha categoria."
 }
 
 case "${1:-todos}" in
+  frontend)  cenario_frontend ;;
   backend)   cenario_backend ;;
   mongo)     cenario_mongo ;;
   minio)     cenario_minio ;;
@@ -103,12 +118,13 @@ case "${1:-todos}" in
   restaurar) azul "A voltar a ligar todos os contentores"
              docker compose start >/dev/null 2>&1; ok "Tudo ligado"; estado; exit 0 ;;
   todos)
+    cenario_frontend; pausa "passar ao cenário seguinte"
     cenario_backend; pausa "passar ao cenário seguinte"
     cenario_mongo;   pausa "passar ao cenário seguinte"
     cenario_minio;   pausa "passar ao cenário seguinte"
     cenario_minio2;  pausa "passar ao cenário seguinte"
     cenario_ia ;;
-  *) echo "Uso: $0 [backend|mongo|minio|minio2|ia|estado|restaurar]"; exit 1 ;;
+  *) echo "Uso: $0 [frontend|backend|mongo|minio|minio2|ia|estado|restaurar]"; exit 1 ;;
 esac
 azul "Fim da demonstração"
 estado

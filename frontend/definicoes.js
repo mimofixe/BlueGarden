@@ -5,6 +5,11 @@ const LADO_FOTO = 256; // a foto é guardada como um quadrado de 256x256 px
 function atualizarControlos() {
   $("remover-foto").hidden = !perfil.fotoUrl;
   $("modo-escuro").checked = document.documentElement.dataset.tema === "escuro";
+  $("ia-ativa").checked = perfil.iaAtiva;
+  $("ia-limiar").value = perfil.iaLimiar;
+  $("ia-limiar").disabled = !perfil.iaAtiva;
+  $("bloco-limiar").classList.toggle("desativado", !perfil.iaAtiva);
+  $("ia-limiar-valor").textContent = `${perfil.iaLimiar}%`;
 }
 
 // Recorta o centro da imagem num quadrado e reduz para 256x256 antes do envio
@@ -65,6 +70,42 @@ $("modo-escuro").addEventListener("change", async (e) => {
   try {
     await json("/perfil/preferencias", "PUT", { tema });
   } catch (err) {
+    toast(`Não foi possível guardar: ${err.message}`);
+  }
+});
+
+// ---------- IA ----------
+
+$("ia-ativa").addEventListener("change", async (e) => {
+  const ativa = e.target.checked;
+  perfil.iaAtiva = ativa;
+  atualizarControlos();
+  try {
+    const r = await json("/perfil/preferencias", "PUT", { ia_ativa: ativa });
+    const n = r.ficheiros_movidos;
+    const plural = n === 1 ? "ficheiro" : "ficheiros";
+    if (ativa) toast(n ? `IA ligada: ${n} ${plural} voltaram para a fila` : "IA ligada");
+    else toast(n ? `IA desligada: ${n} ${plural} saíram da fila` : "IA desligada");
+  } catch (err) {
+    perfil.iaAtiva = !ativa; // volta atrás: não ficou guardado
+    atualizarControlos();
+    toast(`Não foi possível guardar: ${err.message}`);
+  }
+});
+
+// Enquanto se arrasta só muda o número; guarda quando se larga (evento change)
+$("ia-limiar").addEventListener("input", (e) => {
+  $("ia-limiar-valor").textContent = `${e.target.value}%`;
+});
+$("ia-limiar").addEventListener("change", async (e) => {
+  const anterior = perfil.iaLimiar;
+  perfil.iaLimiar = Number(e.target.value);
+  try {
+    await json("/perfil/preferencias", "PUT", { ia_limiar: perfil.iaLimiar });
+    toast(`Confiança mínima: ${perfil.iaLimiar}%`);
+  } catch (err) {
+    perfil.iaLimiar = anterior;
+    atualizarControlos();
     toast(`Não foi possível guardar: ${err.message}`);
   }
 });

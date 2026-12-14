@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blue Garden — Definições</title>
-  <script src="tema.js"></script>
-  <link rel="stylesheet" href="style.css">
+  <script src="tema.js?v=20261214c"></script>
+  <script src="ligacao.js?v=20261214c"></script>
+  <link rel="stylesheet" href="style.css?v=20261214c">
+  <link rel="stylesheet" href="definicoes.css?v=20261214c">
 </head>
 <body>
   <header class="topo">
@@ -29,6 +31,10 @@
   <main class="definicoes">
     <a href="app.html" class="voltar">← Voltar aos ficheiros</a>
     <h1>Definições</h1>
+    <nav class="separadores-definicoes" aria-label="Secções das definições">
+      <a href="definicoes.html" aria-current="page">Geral</a>
+      <a href="arquitetura.html">Arquitetura</a>
+    </nav>
 
     <section class="cartao-definicoes" aria-labelledby="titulo-foto">
       <h2 id="titulo-foto">Foto de perfil</h2>
@@ -55,10 +61,34 @@
         <input type="checkbox" id="modo-escuro" class="interruptor" role="switch">
       </label>
     </section>
+
+    <section class="cartao-definicoes" aria-labelledby="titulo-ia">
+      <h2 id="titulo-ia">Inteligência artificial</h2>
+      <label class="linha-opcao" for="ia-ativa">
+        <span>
+          <strong>Categorização automática</strong>
+          <span class="ajuda">Com a IA desligada, os ficheiros novos ficam sem categoria e podes escolhê-la à mão.
+            Ao voltar a ligar, a IA analisa os que ficaram para trás.</span>
+        </span>
+        <input type="checkbox" id="ia-ativa" class="interruptor" role="switch" checked>
+      </label>
+
+      <div class="linha-limiar" id="bloco-limiar">
+        <label for="ia-limiar">
+          <strong>Confiança mínima</strong>
+          <span class="ajuda">Se a IA tiver menos confiança do que isto, o ficheiro vai para <em>Por rever</em>.
+            Mais alto = menos erros, mas mais ficheiros para rever. Aplica-se aos ficheiros analisados a partir de agora.</span>
+        </label>
+        <div class="controlo-limiar">
+          <input type="range" id="ia-limiar" min="0" max="100" step="5" value="60" aria-describedby="ia-limiar-valor">
+          <output id="ia-limiar-valor" for="ia-limiar">60%</output>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="comum.js"></script>
-  <script src="definicoes.js"></script>
+  <script src="comum.js?v=20261214c"></script>
+  <script src="definicoes.js?v=20261214c"></script>
 </body>
 </html>

@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blue Garden — Os meus ficheiros</title>
-  <script src="tema.js"></script>
+  <script src="tema.js?v=20261214c"></script>
+  <script src="ligacao.js?v=20261214c"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="ficheiros.css">
+  <!-- O ?v= muda a cada versão para o browser não usar CSS/JS antigos da cache -->
+  <link rel="stylesheet" href="style.css?v=20261214c">
+  <link rel="stylesheet" href="ficheiros.css?v=20261214c">
 </head>
 <body class="app" data-pagina="ficheiros">
   <header class="bg-topo">
@@ -47,6 +49,15 @@
         <h2 class="bg-rotulo">Categorias (IA)</h2>
         <ul id="menu-categorias"></ul>
       </div>
+
+      <div class="bg-armazenamento" id="bloco-armazenamento" hidden>
+        <h2 class="bg-rotulo">Armazenamento</h2>
+        <div class="bg-armazenamento-barra" role="progressbar" aria-label="Espaço usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span id="armazenamento-barra"></span>
+        </div>
+        <p id="armazenamento-texto"></p>
+        <small id="armazenamento-reciclagem"></small>
+      </div>
     </nav>
 
     <main class="bg-principal" id="zona-drop" aria-live="polite">
@@ -56,7 +67,37 @@
           <h1 class="bg-titulo" id="titulo">Os meus ficheiros</h1>
           <p class="bg-subtitulo" id="subtitulo" hidden></p>
         </div>
-        <button type="button" class="bg-botao perigo" id="botao-esvaziar" hidden>Esvaziar reciclagem</button>
+        <div class="bg-acoes">
+          <button type="button" class="bg-botao perigo" id="botao-esvaziar" hidden>Esvaziar reciclagem</button>
+          <button type="button" class="bg-botao" id="botao-reanalisar" hidden
+                  title="Volta a mandar para a IA os ficheiros em Por rever">Reanalisar "Por rever"</button>
+          <button type="button" class="bg-botao" id="botao-carregar-pasta" hidden
+                  title="Carrega uma pasta inteira, com as subpastas (ex.: Transferências)">Carregar pasta</button>
+          <button type="button" class="bg-botao" id="botao-carregar" hidden>Carregar ficheiros</button>
+        </div>
+      </div>
+
+      <div class="bg-ferramentas" id="barra-ferramentas">
+        <label class="bg-ordem">Ordenar por
+          <select id="ordem">
+            <option value="recentes">Mais recentes</option>
+            <option value="antigos">Mais antigos</option>
+            <option value="nome-az">Nome (A–Z)</option>
+            <option value="nome-za">Nome (Z–A)</option>
+            <option value="maiores">Maiores primeiro</option>
+            <option value="menores">Menores primeiro</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="bg-selecao" id="barra-selecao" role="toolbar" aria-label="Ações nos ficheiros selecionados" hidden>
+        <button type="button" class="bg-fechar" id="selecao-limpar" aria-label="Limpar seleção" title="Limpar seleção (Esc)">×</button>
+        <strong id="selecao-contagem"></strong>
+        <div class="bg-selecao-acoes">
+          <button type="button" class="bg-botao pequeno" id="selecao-mover">Mover para…</button>
+          <select class="bg-selecao-categoria" id="selecao-categoria" aria-label="Mudar a categoria dos selecionados"></select>
+          <button type="button" class="bg-botao pequeno perigo" id="selecao-eliminar">Mover para a reciclagem</button>
+        </div>
       </div>
       <p id="aviso" class="bg-aviso" hidden></p>
       <div id="conteudo"></div>
@@ -93,9 +134,56 @@
     </form>
   </dialog>
 
+  <!-- Mover para… -->
+  <dialog id="dialogo-mover" class="bg-dialogo" aria-labelledby="dialogo-mover-titulo">
+    <form method="dialog">
+      <h2 id="dialogo-mover-titulo">Mover para…</h2>
+      <ul class="bg-lista-pastas" id="lista-pastas"></ul>
+      <div class="botoes">
+        <button type="button" class="bg-botao" id="mover-cancelar">Cancelar</button>
+        <button type="submit" class="bg-botao primario" value="mover" id="mover-confirmar" disabled>Mover</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pré-visualização -->
+  <dialog id="dialogo-preview" class="bg-preview" aria-labelledby="preview-nome">
+    <header class="bg-preview-topo">
+      <div class="bg-preview-info">
+        <strong id="preview-nome"></strong>
+        <span id="preview-detalhes"></span>
+      </div>
+      <button type="button" class="bg-botao pequeno" id="preview-anterior" aria-label="Ficheiro anterior" title="Anterior (←)">‹</button>
+      <button type="button" class="bg-botao pequeno" id="preview-seguinte" aria-label="Ficheiro seguinte" title="Seguinte (→)">›</button>
+      <button type="button" class="bg-botao pequeno" id="preview-descarregar">Descarregar</button>
+      <button type="button" class="bg-fechar" id="preview-fechar" aria-label="Fechar" title="Fechar (Esc)">×</button>
+    </header>
+    <div class="bg-preview-corpo" id="preview-corpo"></div>
+  </dialog>
+
+  <!-- Progresso dos carregamentos -->
+  <section class="bg-envios" id="painel-envios" aria-labelledby="envios-titulo" hidden>
+    <header>
+      <strong id="envios-titulo" aria-live="polite"></strong>
+      <button type="button" class="bg-fechar" id="envios-minimizar" aria-label="Minimizar" aria-expanded="true" title="Minimizar">–</button>
+      <button type="button" class="bg-fechar" id="envios-fechar" aria-label="Fechar" title="Fechar" hidden>×</button>
+    </header>
+    <div class="bg-envios-progresso" role="progressbar" aria-label="Progresso total" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <span id="envios-barra"></span>
+    </div>
+    <ul class="bg-envios-lista" id="envios-lista"></ul>
+    <footer>
+      <button type="button" class="bg-botao pequeno" id="envios-repetir" hidden>Tentar de novo os que falharam</button>
+      <button type="button" class="bg-botao pequeno perigo" id="envios-cancelar" hidden>Cancelar</button>
+    </footer>
+  </section>
+
   <input type="file" id="input-ficheiro" multiple hidden>
+  <input type="file" id="input-pasta" webkitdirectory multiple hidden>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="comum.js"></script>
-  <script src="app.js"></script>
+  <script src="comum.js?v=20261214c"></script>
+  <script src="envios.js?v=20261214c"></script>
+  <script src="previsualizar.js?v=20261214c"></script>
+  <script src="app.js?v=20261214c"></script>
 </body>
 </html>

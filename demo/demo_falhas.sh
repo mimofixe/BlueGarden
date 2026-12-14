@@ -2,7 +2,7 @@
 # Demonstração dos cenários do modelo de faltas do Blue Garden.
 #
 # Uso:  ./demo/demo_falhas.sh            (corre todos os cenários)
-#       ./demo/demo_falhas.sh backend    (só um: backend | mongo | minio | minio2 | ia)
+#       ./demo/demo_falhas.sh backend    (só um: frontend | backend | mongo | minio | minio2 | ia)
 #
 # Requisitos: sistema a correr (docker compose up -d), curl e python3.
 set -uo pipefail
@@ -58,7 +58,32 @@ quem_responde() {
   done | sort | uniq -c | sed 's/^/    /'
 }
 
+pagina_ok() {  # a página inicial abre e quem a serviu
+  local cod quem
+  cod=$($CURL -o /dev/null -w "%{http_code}" "$URL/")
+  quem=$($CURL -o /dev/null -D - "$URL/" | grep -i '^x-backend:' | tr -d '\r' | cut -d' ' -f2)
+  [ "$cod" = "200" ] && ok "Página inicial OK (servida por $quem)" || falha "Página inicial falhou ($cod)"
+}
+
+estado_ficheiro() {  # estado_ficheiro <id>
+  $CURL "$URL/api/ficheiros?pasta=/demo" -H "Authorization: Bearer $TOKEN" | python3 -c "
+import sys, json
+for f in json.load(sys.stdin)['ficheiros']:
+    if f['id'] == '$1':
+        print(f\"    {f['nome']}: {f['estado']} -> {f['categoria']} ({f['confianca']})\")"
+}
+
 # ---------------------------------------------------------------------------
+
+cenario_frontend() {
+  azul "Cenário 0: falha de uma instância do frontend"
+  pagina_ok
+  docker compose stop frontend1 >/dev/null; ok "frontend1 parado"
+  echo "  Deteção: o Nginx marca frontend1 como falhado e repete o pedido no frontend2."
+  for _ in 1 2 3; do pagina_ok; done
+  pausa
+  docker compose start frontend1 >/dev/null; ok "frontend1 recuperado"
+}
 
 cenario_backend() {
   azul "Cenário 1: falha de uma instância do backend"
@@ -111,28 +136,31 @@ cenario_minio2() {
 }
 
 cenario_ia() {
-  azul "Cenário 5: worker de IA em baixo"
-  docker compose stop ai-worker >/dev/null; ok "ai-worker parado"
+  azul "Cenário 5: workers de IA em baixo"
   local id
-  id=$(carregar "fatura_teste.txt" "Fatura FT 2026/1 NIF 500000000 IVA 23% total a pagar 10,00 EUR")
-  ok "Upload aceite mesmo sem IA (ficheiro fica PENDENTE)"
-  pausa
-  docker compose start ai-worker >/dev/null; ok "ai-worker recuperado — processa a fila"
+  docker compose stop ai-worker1 >/dev/null; ok "ai-worker1 parado"
+  id=$(carregar "fatura_um_worker.txt" "Fatura FT 2026/1 NIF 500000000 IVA 23% total a pagar 10,00 EUR")
   sleep 8
-  $CURL "$URL/api/ficheiros?pasta=/demo" -H "Authorization: Bearer $TOKEN" | python3 -c "
-import sys, json
-for f in json.load(sys.stdin)['ficheiros']:
-    if f['id'] == '$id':
-        print(f\"    {f['nome']}: {f['estado']} -> {f['categoria']} ({f['confianca']})\")"
+  echo "  Só com o ai-worker2 (esperado: CATEGORIZADO):"; estado_ficheiro "$id"
+  pausa
+  docker compose stop ai-worker2 >/dev/null; ok "ai-worker2 também parado"
+  id=$(carregar "fatura_sem_workers.txt" "Fatura FT 2026/2 NIF 500000000 IVA 23% total a pagar 20,00 EUR")
+  ok "Upload aceite mesmo sem IA (ficheiro fica PENDENTE)"
+  estado_ficheiro "$id"
+  pausa
+  docker compose start ai-worker1 ai-worker2 >/dev/null; ok "Workers recuperados — processam a fila"
+  sleep 8
+  estado_ficheiro "$id"
 }
 
 login
 case "${1:-todos}" in
+  frontend) cenario_frontend ;;
   backend) cenario_backend ;;
   mongo)   cenario_mongo ;;
   minio)   cenario_minio ;;
   minio2)  cenario_minio2 ;;
   ia)      cenario_ia ;;
-  *) cenario_backend; cenario_mongo; cenario_minio; cenario_minio2; cenario_ia ;;
+  *) cenario_frontend; cenario_backend; cenario_mongo; cenario_minio; cenario_minio2; cenario_ia ;;
 esac
 azul "Fim da demonstração"

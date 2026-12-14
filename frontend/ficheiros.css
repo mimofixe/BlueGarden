@@ -137,6 +137,8 @@ body.app .bg-categorias a:hover { background: var(--cartao); color: var(--texto)
 .bg-subtitulo { font-size: 14px; color: var(--suave); margin: 4px 0 0; }
 
 #conteudo { display: flex; flex-direction: column; gap: 24px; }
+/* Shift+clique para selecionar ficheiros não deve selecionar o texto da página */
+#conteudo .bg-grelha, #conteudo .bg-rotulo { user-select: none; -webkit-user-select: none; }
 .bg-seccao { display: flex; flex-direction: column; gap: 12px; }
 .bg-grelha { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 
@@ -253,6 +255,128 @@ body.app .bg-categorias a:hover { background: var(--cartao); color: var(--texto)
 
 body.app .toast { background: var(--texto); color: var(--cartao); border-radius: 10px; z-index: 60; }
 
+/* ---------- Ações do título, ordenação e seleção ---------- */
+.bg-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.bg-ferramentas { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  margin-top: -8px; min-height: 40px; }
+.bg-ferramentas.escondida { display: none; }
+.bg-ordem { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--suave); }
+/* Listas (ordenar, mudar categoria) com o mesmo aspeto dos botões */
+.bg-ordem select, .bg-selecao-categoria { appearance: none; -webkit-appearance: none; height: 36px; min-width: 170px;
+  padding: 0 36px 0 14px; border: 1px solid var(--azul); border-radius: 8px; background-color: var(--cartao);
+  color: var(--azul); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 17px center, right 12px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.bg-ordem select:hover, .bg-selecao-categoria:hover { background-color: var(--azul-claro); }
+.bg-ordem select:focus-visible, .bg-selecao-categoria:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+.bg-ordem select option, .bg-selecao-categoria option { color: var(--texto); background: var(--cartao); font-weight: 400; }
+
+.bg-selecao { position: sticky; top: 76px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin-top: -8px; padding: 8px 12px; min-height: 40px; background: var(--azul-claro); border: 1px solid var(--azul);
+  border-radius: 10px; box-shadow: var(--sombra); }
+.bg-selecao[hidden] { display: none; }
+.bg-selecao strong { font-weight: 600; margin-right: auto; }
+.bg-selecao-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.bg-fechar { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--texto);
+  font-size: 22px; line-height: 1; cursor: pointer; flex: none; }
+.bg-fechar:hover { background: var(--cartao-2); }
+.bg-fechar:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+
+/* Caixa de seleção dos cartões: aparece ao passar o rato, no foco ou quando já há seleção */
+.bg-cartao { position: relative; }
+.bg-marcar { position: absolute; top: 14px; left: 14px; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center;
+  border-radius: 6px; background: var(--cartao); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); opacity: 0; transition: opacity .12s;
+  cursor: pointer; }
+.bg-marcar input { width: 16px; height: 16px; margin: 0; accent-color: var(--azul); cursor: pointer; }
+.bg-cartao:hover .bg-marcar, .bg-cartao:focus-within .bg-marcar, .a-selecionar .bg-marcar, .bg-cartao.marcado .bg-marcar { opacity: 1; }
+.bg-cartao.marcado { border-color: var(--azul); box-shadow: 0 0 0 2px var(--azul); background: var(--azul-claro); }
+@media (hover: none) { .bg-marcar { opacity: 1; } }
+
+/* Miniaturas das imagens */
+.bg-miniatura { overflow: hidden; }
+.bg-miniatura.com-imagem { background: var(--cartao-2); }
+.bg-miniatura img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ---------- Armazenamento (barra lateral) ---------- */
+.bg-armazenamento { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--linha); }
+.bg-armazenamento[hidden] { display: none; }
+.bg-armazenamento-barra { height: 8px; border-radius: 999px; background: var(--linha); overflow: hidden; }
+.bg-armazenamento-barra span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--azul); transition: width .4s; }
+.bg-armazenamento-barra span.quase { background: var(--cat3); }
+.bg-armazenamento-barra span.cheio { background: var(--perigo); }
+.bg-armazenamento p { margin: 0; font-size: 14px; }
+.bg-armazenamento small { color: var(--suave); font-size: 12px; }
+.bg-armazenamento small:empty { display: none; }
+
+/* ---------- Mover para… ---------- */
+.bg-lista-pastas { list-style: none; margin: 0; padding: 4px; max-height: 320px; overflow-y: auto;
+  border: 1px solid var(--linha); border-radius: 8px; background: var(--cartao-2); }
+.bg-lista-pastas li { padding-left: calc(var(--nivel, 0) * 18px); }
+.bg-lista-pastas li.suave { color: var(--suave); padding: 10px; font-size: 14px; }
+body.app .bg-dialogo .bg-lista-pastas label { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 38px;
+  margin: 0; padding: 0 8px; border-radius: 6px; color: var(--texto); font-size: 15px; cursor: pointer; }
+.bg-lista-pastas label:hover { background: var(--azul-claro); }
+.bg-lista-pastas label:has(input:checked) { background: var(--azul-claro); font-weight: 600; }
+.bg-lista-pastas label.atual { color: var(--suave); cursor: not-allowed; }
+.bg-lista-pastas label.atual::after { content: "(já estão aqui)"; font-size: 12px; margin-left: auto; }
+/* style.css tem "form input { width: 100% }": aqui são botões de opção */
+body.app .bg-dialogo .bg-lista-pastas input { display: inline-block; width: auto; height: auto; flex: none;
+  margin: 0; padding: 0; accent-color: var(--azul); }
+.bg-lista-pastas .bg-pasta-icone { margin-top: 3px; }
+.bg-lista-pastas span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Pré-visualização ---------- */
+.bg-preview { width: min(1100px, calc(100vw - 32px)); height: min(860px, calc(100vh - 32px)); max-width: none; max-height: none;
+  padding: 0; border: 1px solid var(--linha); border-radius: 12px; background: var(--cartao); color: var(--texto);
+  box-shadow: var(--sombra); overflow: hidden; }
+.bg-preview[open] { display: flex; flex-direction: column; }
+.bg-preview::backdrop { background: rgba(10, 20, 30, .7); }
+.bg-preview-topo { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--linha); }
+.bg-preview-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bg-preview-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-preview-info span { font-size: 13px; color: var(--suave); }
+#preview-anterior, #preview-seguinte { font-size: 20px; padding: 0 10px; }
+.bg-preview-corpo { flex: 1; min-height: 0; display: grid; place-items: center; background: var(--cartao-2); overflow: auto; }
+.bg-preview-corpo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.bg-preview-corpo iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.bg-preview-corpo video { max-width: 100%; max-height: 100%; }
+.bg-preview-corpo audio { width: min(480px, 90%); }
+.preview-texto { align-self: stretch; justify-self: stretch; margin: 0; padding: 16px 20px; font-size: 13px; line-height: 1.5;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; color: var(--texto); }
+.preview-a-carregar { color: var(--suave); }
+.preview-sem { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; padding: 24px; }
+.preview-sem .bg-miniatura { width: 160px; height: 120px; }
+
+/* ---------- Painel dos carregamentos ---------- */
+.bg-envios { position: fixed; right: 20px; bottom: 20px; z-index: 55; width: min(400px, calc(100vw - 40px));
+  background: var(--cartao); border: 1px solid var(--linha); border-radius: 12px; box-shadow: var(--sombra);
+  display: flex; flex-direction: column; overflow: hidden; }
+.bg-envios[hidden] { display: none; }
+.bg-envios header { display: flex; align-items: center; gap: 4px; padding: 10px 8px 8px 16px; }
+.bg-envios header strong { flex: 1; font-size: 15px; font-weight: 600; }
+.bg-envios-progresso { height: 4px; background: var(--linha); margin: 0 16px; border-radius: 999px; overflow: hidden; }
+.bg-envios-progresso span { display: block; height: 100%; width: 0; background: var(--verde); transition: width .2s; }
+.bg-envios-progresso span.com-erro { background: var(--cat3); }
+.bg-envios-lista { list-style: none; margin: 8px 0 0; padding: 0 8px; max-height: 260px; overflow-y: auto; }
+.bg-envios-lista li { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 6px; font-size: 14px; }
+.bg-envios-lista li + li { border-top: 1px solid var(--linha-tabela); }
+.envio-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.envio-nome span, .envio-nome small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.envio-nome small { color: var(--suave); font-size: 12px; }
+.envio-estado { flex: none; max-width: 45%; font-size: 12px; color: var(--suave); text-align: right; }
+.envio-feito .envio-estado { color: var(--verde); }
+.envio-feito .envio-estado::before { content: "✓ "; }
+.envio-erro { color: var(--perigo); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.envio-mais { justify-content: center; color: var(--suave); font-size: 13px; }
+.mini-barra { display: block; width: 80px; height: 6px; border-radius: 999px; background: var(--linha); overflow: hidden; }
+.mini-barra span { display: block; height: 100%; background: var(--azul); }
+.bg-envios footer { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px 12px; }
+.bg-envios footer:not(:has(button:not([hidden]))) { display: none; }
+.bg-envios.minimizado .bg-envios-lista, .bg-envios.minimizado footer { display: none; }
+.bg-envios.minimizado { padding-bottom: 10px; }
+/* As notificações sobem para não ficarem por baixo do painel */
+body.app.com-envios .toast { bottom: auto; top: 88px; }
+
 @media (max-width: 760px) {
   .bg-topo { padding: 10px 16px; gap: 10px; }
   .bg-pesquisa { order: 3; flex: 1 1 100%; max-width: none; }
@@ -262,4 +386,6 @@ body.app .toast { background: var(--texto); color: var(--cartao); border-radius:
   .bg-nav a { flex: 1 1 auto; justify-content: center; }
   .bg-grelha { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .bg-principal { min-height: 50vh; }
+  .bg-selecao { top: 120px; }
+  .bg-preview { width: 100vw; height: 100vh; border-radius: 0; }
 }

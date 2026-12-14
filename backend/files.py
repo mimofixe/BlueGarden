@@ -7,6 +7,7 @@ Regras importantes:
 - Eliminar = apagado: true (reciclagem). Só "eliminar definitivamente" remove do MinIO.
 - Eliminar uma pasta = mandar os ficheiros dela (e das subpastas) para a reciclagem.
 - O novo ficheiro fica com estado PENDENTE: é a fila do worker de IA.
+  Se o utilizador desligou a IA nas definições, fica SEM_IA (fora da fila).
 """
 import os
 import re
@@ -27,6 +28,8 @@ from auth import utilizador_atual
 router = APIRouter(prefix="/api", tags=["ficheiros"])
 
 TAMANHO_MAXIMO = int(os.getenv("TAMANHO_MAXIMO_MB", "50")) * 1024 * 1024
+# Espaço de cada utilizador (inclui a reciclagem, como no Google Drive)
+QUOTA = int(os.getenv("QUOTA_MB", "5120")) * 1024 * 1024
 
 CATEGORIAS = [
     "Académico",
@@ -131,6 +134,38 @@ def listar(
     return {"pasta": pasta, "subpastas": subpastas, "ficheiros": ficheiros}
 
 
+@router.get("/pastas")
+def todas_as_pastas(uid: ObjectId = Depends(utilizador_atual)):
+    """Todas as pastas do utilizador (para o "Mover para…" do frontend)."""
+    caminhos = set(db.ficheiros().distinct("pasta", {"utilizador_id": uid, "apagado": False}))
+    u = db.utilizadores().find_one({"_id": uid}, {"pastas": 1}) or {}
+    caminhos.update(u.get("pastas", []))
+    # Incluir as pastas intermédias (ex.: /a/b/c também dá /a e /a/b)
+    todas = set()
+    for c in caminhos:
+        partes = [p for p in c.split("/") if p]
+        for i in range(1, len(partes) + 1):
+            todas.add("/" + "/".join(partes[:i]))
+    return {"pastas": sorted(todas, key=str.lower)}
+
+
+def _espaco_usado(uid: ObjectId) -> dict:
+    usado = {"ficheiros": 0, "reciclagem": 0}
+    for r in db.ficheiros().aggregate([
+        {"$match": {"utilizador_id": uid}},
+        {"$group": {"_id": "$apagado", "bytes": {"$sum": "$tamanho"}}},
+    ]):
+        usado["reciclagem" if r["_id"] else "ficheiros"] = r["bytes"]
+    return usado
+
+
+@router.get("/armazenamento")
+def armazenamento(uid: ObjectId = Depends(utilizador_atual)):
+    """Espaço usado (ficheiros + reciclagem) e limite da conta, em bytes."""
+    usado = _espaco_usado(uid)
+    return {"usado": usado["ficheiros"] + usado["reciclagem"], "reciclagem": usado["reciclagem"], "limite": QUOTA}
+
+
 class NovaPasta(BaseModel):
     caminho: str = Field(min_length=1, max_length=300)
 
@@ -170,7 +205,13 @@ async def carregar(
     pasta = normalizar_pasta(pasta)
     dados = await ficheiro.read(TAMANHO_MAXIMO + 1)
     if len(dados) > TAMANHO_MAXIMO:
-        raise HTTPException(413, "Ficheiro demasiado grande")
+        raise HTTPException(413, f"Ficheiro demasiado grande (máximo {TAMANHO_MAXIMO // 1024 // 1024} MB)")
+    usado = _espaco_usado(uid)
+    if usado["ficheiros"] + usado["reciclagem"] + len(dados) > QUOTA:
+        raise HTTPException(413, "Sem espaço na conta. Esvazia a reciclagem ou apaga ficheiros")
+
+    u = db.utilizadores().find_one({"_id": uid}, {"ia_ativa": 1}) or {}
+    estado_inicial = "PENDENTE" if u.get("ia_ativa", True) else "SEM_IA"
 
     chave = f"{uid}/{uuid.uuid4().hex}"
     try:
@@ -185,7 +226,7 @@ async def carregar(
         "tipo_mime": ficheiro.content_type or "application/octet-stream",
         "pasta": pasta,
         "chave_minio": chave,
-        "estado": "PENDENTE",       # fica na fila da IA
+        "estado": estado_inicial,   # PENDENTE = fila da IA; SEM_IA = IA desligada
         "categoria": None,
         "confianca": None,
         "apagado": False,
@@ -292,6 +333,22 @@ def resumo(uid: ObjectId = Depends(utilizador_atual)):
         if r["_id"] in contagens:
             contagens[r["_id"]] = r["n"]
     return {"categorias": contagens}
+
+
+@router.post("/ficheiros/reanalisar")
+def reanalisar_por_rever(uid: ObjectId = Depends(utilizador_atual)):
+    """Volta a pôr na fila da IA os ficheiros em "Por rever" (ex.: depois de mudar
+    a confiança mínima nas definições). Os que o utilizador corrigiu à mão ficam."""
+    u = db.utilizadores().find_one({"_id": uid}, {"ia_ativa": 1}) or {}
+    if not u.get("ia_ativa", True):
+        raise HTTPException(400, "A IA está desligada nas definições")
+    r = db.ficheiros().update_many(
+        {"utilizador_id": uid, "apagado": False, "estado": "CATEGORIZADO",
+         "categoria": "Por rever", "corrigido": {"$ne": True}},
+        {"$set": {"estado": "PENDENTE", "categoria": None, "confianca": None, "tentativas": 0},
+         "$unset": {"motivo_ia": "", "categorizado_em": ""}},
+    )
+    return {"reanalisados": r.modified_count}
 
 
 class NovaCategoria(BaseModel):
