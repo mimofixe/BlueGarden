@@ -155,7 +155,7 @@ Cada ficheiro passa por três etapas:
 
 1. **Extração**: texto de PDF, DOCX, TXT e código; EXIF, dimensões e OCR (Tesseract) nas imagens.
 2. **Regras**: tratam os casos óbvios (extensão de código, EXIF de câmara, nome de captura de ecrã, indicadores de fatura).
-3. **Modelo**: **TF-IDF (palavras + caracteres) + Complement Naive Bayes** sobre o nome, a extensão e o conteúdo. Treinado com as sementes e com um dataset gerado de 1950 exemplos em 51 subtipos de documento; escolhido por validação cruzada por subtipo (relatório completo na release da Milestone 3; para o gerar outra vez: `python avaliar_modelo.py`).
+3. **Modelo**: **TF-IDF (palavras + caracteres) + Complement Naive Bayes** sobre o nome, a extensão e o conteúdo. Treinado com as sementes e com um dataset gerado de 1950 exemplos em 51 subtipos de documento; escolhido por validação cruzada por subtipo (para gerar o relatório da avaliação outra vez: `python avaliar_modelo.py`).
 
 Se a confiança for **inferior a 60%** (valor por omissão; cada utilizador pode mudá-lo em **Definições → Inteligência artificial**), o ficheiro vai para **Por rever**. Com a IA desligada, os ficheiros novos ficam com estado `SEM_IA` e a categoria é escolhida à mão; ao voltar a ligar, entram todos na fila.
 
