@@ -1,7 +1,7 @@
 // Blue Garden — páginas de ficheiros (app.html) e reciclagem (reciclagem.html), sem frameworks.
 // Usa api(), json(), toast(), esc() e $() definidos em comum.js; o carregamento de
 // ficheiros/pastas está em envios.js e a pré-visualização em previsualizar.js.
-// "Nova pasta" e "Carregar ficheiros" estão no menu do clique direito; "Eliminar pasta" no de cada pasta.
+// "Nova pasta" e "Carregar ficheiros" estão no menu do clique direito; "Mudar o nome" e "Eliminar pasta" no de cada pasta.
 //
 // Seleção de vários ficheiros: caixa no canto do cartão, Ctrl/Cmd+clique, Shift+clique
 // (intervalo), Ctrl+A (todos) e Esc (limpar). Com ficheiros selecionados aparece a barra
@@ -115,6 +115,7 @@ const ICONES = {
   descarregar: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   carregar: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
   novaPasta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/>',
+  renomear: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
   eliminar: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
   restaurar: '<path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/>',
   atualizar: '<path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/>',
@@ -557,8 +558,26 @@ function irParaPastaDe(id) {
 
 // ---------- diálogos ----------
 
+let pastaARenomear = null;   // caminho da pasta a mudar de nome; null = criar uma nova
+
+function prepararDialogoPasta(titulo, botao) {
+  $("dialogo-pasta-titulo").textContent = titulo;
+  $("form-pasta").querySelector("[type=submit]").textContent = botao;
+}
+
+function renomearPasta(caminho) {
+  pastaARenomear = caminho;
+  prepararDialogoPasta("Mudar o nome da pasta", "Guardar");
+  $("dialogo-pasta-local").textContent = `Nome atual: ${nomePasta(caminho)}`;
+  $("nome-pasta").value = nomePasta(caminho);
+  $("dialogo-pasta").showModal();
+  $("nome-pasta").select();
+}
+
 function novaPasta() {
   const d = $("dialogo-pasta");
+  pastaARenomear = null;
+  prepararDialogoPasta("Nova pasta", "Criar");
   $("dialogo-pasta-local").textContent = `Dentro de: ${estado.pasta === "/" ? "Os meus ficheiros" : estado.pasta.slice(1).split("/").join(" / ")}`;
   $("nome-pasta").value = "";
   d.showModal();
@@ -572,9 +591,10 @@ $("form-pasta").addEventListener("submit", async (e) => {
   if (!nome) return;
   if (nome.includes("/")) { toast("O nome não pode ter “/”"); return; }
   try {
-    await json("/pastas", "POST", { caminho: juntar(estado.pasta, nome) });
+    if (pastaARenomear) await json("/pastas", "PATCH", { caminho: pastaARenomear, nome });
+    else await json("/pastas", "POST", { caminho: juntar(estado.pasta, nome) });
     $("dialogo-pasta").close();
-    toast(`Pasta “${nome}” criada`);
+    toast(pastaARenomear ? `A pasta chama-se agora “${nome}”` : `Pasta “${nome}” criada`);
     carregar();
   } catch (err) { toast(err.message); }
 });
@@ -687,6 +707,7 @@ function itensDoFicheiro(id) {
 function itensDaPasta(caminho) {
   const itens = [
     { rotulo: "Abrir", icone: "abrir", acao: () => abrirPasta(caminho) },
+    { rotulo: "Mudar o nome", icone: "renomear", acao: () => renomearPasta(caminho) },
     "-",
     { rotulo: "Eliminar pasta", icone: "eliminar", perigo: true, acao: () => eliminarPasta(caminho) },
   ];

@@ -6,6 +6,7 @@ Regras importantes:
   Assim nunca há metadados a apontar para um ficheiro que não existe.
 - Eliminar = apagado: true (reciclagem). Só "eliminar definitivamente" remove do MinIO.
 - Eliminar uma pasta = mandar os ficheiros dela (e das subpastas) para a reciclagem.
+- Mudar o nome a uma pasta = mudar o início do caminho em todos os ficheiros dela.
 - O novo ficheiro fica com estado PENDENTE: é a fila do worker de IA.
   Se o utilizador desligou a IA nas definições, fica SEM_IA (fora da fila).
 """
@@ -192,6 +193,46 @@ def eliminar_pasta(caminho: str, uid: ObjectId = Depends(utilizador_atual)):
     )
     db.utilizadores().update_one({"_id": uid}, {"$pull": {"pastas": dentro}})
     return {"ok": True, "ficheiros": r.modified_count}
+
+
+class RenomearPasta(BaseModel):
+    caminho: str = Field(min_length=1, max_length=300)
+    nome: str = Field(min_length=1, max_length=100)
+
+
+@router.patch("/pastas")
+def renomear_pasta(dados: RenomearPasta, uid: ObjectId = Depends(utilizador_atual)):
+    caminho = normalizar_pasta(dados.caminho)
+    nome = dados.nome.strip()
+    if caminho == "/":
+        raise HTTPException(400, "Não dá para mudar o nome da pasta principal")
+    if not nome or "/" in nome or nome in (".", ".."):
+        raise HTTPException(400, "Nome de pasta inválido")
+
+    # '/escola/IA' com o nome novo 'Inteligencia' -> '/escola/Inteligencia'
+    novo = caminho.rsplit("/", 1)[0] + "/" + nome
+    existentes = todas_as_pastas(uid)["pastas"]
+    if caminho not in existentes:
+        raise HTTPException(404, "Pasta não encontrada")
+    if novo == caminho:
+        return {"caminho": novo, "ficheiros": 0}
+    if novo in existentes:
+        raise HTTPException(409, "Já existe uma pasta com esse nome")
+
+    # Troca só o início do caminho; o resto (subpastas) fica igual.
+    # Inclui os ficheiros na reciclagem, para voltarem à pasta com o nome novo.
+    dentro = {"$regex": "^" + re.escape(caminho) + "(/|$)"}
+    resto = {"$substrCP": ["$pasta", len(caminho), {"$strLenCP": "$pasta"}]}
+    r = db.ficheiros().update_many(
+        {"utilizador_id": uid, "pasta": dentro},
+        [{"$set": {"pasta": {"$concat": [novo, resto]}}}],
+    )
+    # As pastas criadas à mão ficam guardadas no utilizador
+    u = db.utilizadores().find_one({"_id": uid}, {"pastas": 1}) or {}
+    pastas = [novo + p[len(caminho):] if p == caminho or p.startswith(caminho + "/") else p
+              for p in u.get("pastas", [])]
+    db.utilizadores().update_one({"_id": uid}, {"$set": {"pastas": pastas}})
+    return {"caminho": novo, "ficheiros": r.modified_count}
 
 
 # ---------- upload / download ----------

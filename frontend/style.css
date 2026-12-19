@@ -73,6 +73,7 @@ input { font: inherit; }
 .sep { flex: 1; border: 0; background: var(--fundo); padding: .55rem; border-radius: 8px; color: var(--suave); }
 .sep.ativo { background: var(--azul); color: var(--sobre-azul); }
 form label { display: block; margin-bottom: .8rem; font-size: .9rem; color: var(--suave); }
+form label[hidden] { display: none; }   /* senão o display: block mostrava o campo Nome no "Entrar" */
 form input { display: block; width: 100%; margin-top: .3rem; padding: .6rem .7rem; border: 1px solid var(--linha); border-radius: 8px; color: var(--texto); background: var(--cartao); }
 form .botao { width: 100%; margin-top: .4rem; padding: .7rem; }
 .erro { color: var(--erro); min-height: 1.2em; font-size: .9rem; margin: 0 0 .4rem; }
