@@ -2,6 +2,29 @@
 
 Classificação de ficheiros em 7 categorias (Académico, Faturas e finanças, Documentos pessoais, Fotografias, Capturas de ecrã, Código e Por rever). As regras tratam código, capturas, fotografias e faturas com sinais claros; o modelo TF-IDF trata o resto. Abaixo de 0,6 de confiança, o ficheiro vai para «Por rever».
 
+## Versão final (3.ª entrega)
+
+Modelo: TF-IDF de palavras e de sequências de 3 a 5 caracteres, com Naive Bayes (Complement).
+
+| Fonte de treino | Exemplos |
+| --- | --- |
+| Sementes escritas pelo grupo | 320 |
+| Gerados por um script, em 51 tipos de documento | 1950 |
+| Talões reais (InvoicesReceiptsPT, dataset público) | 30 |
+
+Comparação com o modelo da 2.ª entrega, em documentos que nenhum dos dois viu no treino:
+
+| Conjunto de teste | Medida | 2.ª entrega | Final |
+| --- | --- | --- | --- |
+| Tipos de documento nunca vistos (343) | F1 | 0,81 | 0,89 |
+| Os mesmos, com nome genérico | F1 | 0,69 | 0,88 |
+| Teste independente (51) | F1 | 0,86 | 0,96 |
+| Documentos reais externos (artigos e talões) | Certos | 17% | 100% |
+
+Limitações: quase todo o treino é gerado, não há documentos pessoais reais e o teste com ficheiros carregados na aplicação não foi repetido com o modelo final.
+
+As secções seguintes são os resultados da 2.ª entrega, guardados para comparação.
+
 ## Dados de treino
 
 | Versão | Exemplos | Notas |
@@ -27,7 +50,7 @@ Os exemplos foram escritos pelo grupo (dados inventados, sem dados pessoais reai
 | 320 sementes | Naive Bayes | 0,96 |
 | 320 sementes | Regressão Logística | 0,97 |
 
-Com as 320 sementes os valores são otimistas, porque os exemplos são parecidos entre si. A matriz de confusão do Naive Bayes está em `02_Imagens/img_14.png`. Os dois valores com 320 sementes foram calculados com o código do repositório (validação cruzada estratificada em 5 partes): 0,963 (Naive Bayes) e 0,969 (Regressão Logística).
+Com as 320 sementes os valores são otimistas, porque os exemplos são parecidos entre si. Os dois valores com 320 sementes foram calculados com o código do repositório (validação cruzada estratificada em 5 partes): 0,963 (Naive Bayes) e 0,969 (Regressão Logística).
 
 ## Ficheiros que o modelo nunca viu
 
@@ -54,13 +77,13 @@ RL = Regressão Logística · NB = Naive Bayes. Com as sementes v1, juntar n-gra
 | lecture_summary.md (em inglês) | Por rever (palpite certo) | 25% |
 | lista.txt | Académico (errado) | 62% |
 
-## Conclusões
+## Conclusões da 2.ª entrega
 
 - Mais dados foi o que fez mais diferença.
 - Com as sementes v2, Naive Bayes e Regressão Logística ficam praticamente empatados.
 - Os erros são quase sempre falta de confiança, não troca de categoria.
 
-## Limitações
+## Limitações da 2.ª entrega
 
 - Dataset pequeno e escrito pelo grupo; pouco texto em inglês; recibos de vencimento fracos.
 - PDFs digitalizados não têm texto (não fazemos OCR em PDFs).

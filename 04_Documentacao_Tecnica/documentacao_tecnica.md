@@ -13,7 +13,7 @@
 
 ## Capturas da aplicação
 
-`02_Imagens/img_09.png` a `02_Imagens/img_15.png`
+`02_Imagens/img_09.png` a `02_Imagens/img_18.png`
 
 ## Repositório Git
 
@@ -22,7 +22,7 @@ https://github.com/mimofixe/BlueGarden
 - Ramo `codigo`: o protótipo (backend, frontend, IA, Docker Compose e script de testes de falha).
 - Ramo `main`: este arquivo.
 
-O relatório e a memória descritiva da 1.ª entrega estão em `1ª Entrega/`. O relatório e a apresentação da 2.ª entrega estão em `2ª Entrega/`.
+O relatório e a memória descritiva da 1.ª entrega estão em `1ª Entrega/`. O relatório e a apresentação da 2.ª entrega estão em `2ª Entrega/`. Os da 3.ª entrega estão em `3ª Entrega/`.
 
 ## Estrutura da base de dados
 
@@ -40,6 +40,8 @@ Base de dados `bluegarden` no MongoDB (replica set `rs0`, 3 nós). Os ficheiros 
 | `criado_em` | Date | |
 | `pastas` | String[] | pastas vazias criadas pelo utilizador (ex.: `/Universidade`) |
 | `tema` | String | `claro` ou `escuro` |
+| `ia_ativa` | bool | `false` = os ficheiros novos não passam pela IA |
+| `ia_limiar` | int | confiança mínima em %, 60 por omissão |
 | `foto` | Objeto | `tipo`, `tamanho`, `atualizada_em`; a imagem fica cifrada no MinIO |
 
 ### Coleção `ficheiros`
@@ -55,11 +57,12 @@ Também funciona como fila do worker de IA (campo `estado`).
 | `tipo_mime` | String | |
 | `pasta` | String | caminho, ex.: `/Universidade/Sistemas Distribuídos` (as pastas não são uma coleção) |
 | `chave_minio` | String | `<utilizador_id>/<uuid>` |
-| `estado` | String | `PENDENTE`, `EM_ANALISE` ou `CATEGORIZADO` |
+| `estado` | String | `PENDENTE`, `EM_ANALISE`, `CATEGORIZADO` ou `SEM_IA` (IA desligada pelo utilizador) |
 | `categoria` | String | uma das 7 categorias, ou vazio enquanto está na fila |
 | `confianca` | float | 0 a 1 (1,0 quando o utilizador corrige) |
 | `motivo_ia` | String | regra ou modelo que decidiu |
 | `tentativas` | int | tentativas de análise (máximo 3) |
+| `analisado_por` | String | worker que está a analisar o ficheiro |
 | `em_analise_desde` | Date | para devolver à fila se o worker cair |
 | `categorizado_em` | Date | |
 | `corrigido` | bool | `true` depois de uma correção; o worker deixa de mexer no ficheiro |
@@ -81,6 +84,16 @@ Cada correção feita pelo utilizador. Serve para voltar a treinar o modelo (`tr
 | `categoria_anterior` | String | o que a IA tinha decidido |
 | `categoria_nova` | String | o que o utilizador escolheu |
 | `criado_em` | Date | |
+
+### Coleção `workers_ia`
+
+Sinal de vida dos dois workers de IA, usado pela página Arquitetura.
+
+| Campo | Tipo | Notas |
+| --- | --- | --- |
+| `_id` | String | nome do worker (`ai-worker1` ou `ai-worker2`) |
+| `visto_em` | Date | atualizado a cada 5 segundos |
+| `a_analisar` | String | ficheiro em análise, se houver |
 
 ### Garantias
 
